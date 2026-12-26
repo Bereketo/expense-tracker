@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.provider.Telephony;
@@ -24,6 +25,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.json.JSONArray;
@@ -38,7 +40,10 @@ public class MainActivity extends Activity {
     private static final Map<String, String> TYPES =
             Map.of("html", "text/html", "js", "text/javascript", "css", "text/css");
 
+    private static final int SAVE_FILE = 2;
+
     private WebView web;
+    private String export;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -53,20 +58,33 @@ public class MainActivity extends Activity {
 
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.addView(web);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            Insets i = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            view.setPadding(i.left, i.top, i.right, i.bottom);
-            return WindowInsets.CONSUMED;
-        });
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
         setContentView(root);
 
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                () -> web.evaluateJavascript("window.closeSheet ? closeSheet() : false", closed -> {
-                    if (!"true".equals(closed)) finish();
-                }));
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
         web.loadUrl(ORIGIN + "index.html");
+    }
+
+    /** Only called before Android 13. */
+    @Override
+    public void onBackPressed() {
+        goBack();
+    }
+
+    private void goBack() {
+        web.evaluateJavascript("window.goBack ? goBack() : false", handled -> {
+            if (!"true".equals(handled)) finish();
+        });
     }
 
     @Override
@@ -85,6 +103,24 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         web.evaluateJavascript("window.onPermission(" + allowed() + ")", null);
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != SAVE_FILE) return;
+        boolean saved = false;
+        if (result == RESULT_OK && data != null && data.getData() != null && export != null) {
+            try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                // The byte order mark makes Excel read names in Amharic correctly.
+                out.write(("\uFEFF" + export).getBytes(StandardCharsets.UTF_8));
+                saved = true;
+            } catch (IOException | RuntimeException e) {
+                Log.e("Expenses", "Could not export", e);
+            }
+        }
+        export = null;
+        web.evaluateJavascript("window.onExport && onExport(" + saved + ")", null);
     }
 
     private boolean allowed() {
@@ -133,6 +169,17 @@ public class MainActivity extends Activity {
         public void openSettings() {
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", getPackageName(), null)));
+        }
+
+        /** Lets the user choose where to save, so no storage permission is needed. */
+        @JavascriptInterface
+        public void exportFile(String name, String text) {
+            runOnUiThread(() -> {
+                export = text;
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv")
+                        .putExtra(Intent.EXTRA_TITLE, name), SAVE_FILE);
+            });
         }
 
         @JavascriptInterface

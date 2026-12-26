@@ -12,17 +12,17 @@ const parse = (body, source, received = '2026-12-13T08:01:00') => {
 
 test('telebirr messages', () => {
   // Dates more than three days from arrival are distrusted, so pass matching ones.
-  assert.deepEqual(parse(TELEBIRR.transfer, 'telebirr', '2026-12-10T14:20:15'), { direction: 'out', amount: 125000, fee: 200, party: 'Sara Example', at: '2026-12-10T14:20:11', balance: 552310, ref: 'CLA0000001', category: 'People' });
-  assert.deepEqual(parse(TELEBIRR.merchant, 'telebirr'), { direction: 'out', amount: 32050, fee: 0, party: 'Example Coffee', at: '2026-12-11T09:05:00', balance: 520260, ref: 'CLB0000002', category: 'Food & drink' });
-  assert.deepEqual(parse(TELEBIRR.airtime, 'telebirr'), { direction: 'out', amount: 5000, fee: 0, party: 'Airtime', at: '2026-12-12T18:00:00', balance: 515260, ref: 'CLC0000003', category: 'Airtime & internet' });
-  assert.deepEqual(parse(TELEBIRR.received, 'telebirr'), { direction: 'in', amount: 200000, fee: 0, party: 'Commercial Bank of Ethiopia', at: '2026-12-13T08:02:00', balance: 715260, ref: 'CLD0000004', category: 'Income' });
+  assert.deepEqual(parse(TELEBIRR.transfer, 'telebirr', '2026-12-10T14:20:15'), { direction: 'out', amount: 125000, fee: 200, party: 'Sara Example', at: '2026-12-10T14:20:11', balance: 552310, ref: 'CLA0000001', account: null, category: 'People' });
+  assert.deepEqual(parse(TELEBIRR.merchant, 'telebirr'), { direction: 'out', amount: 32050, fee: 0, party: 'Example Coffee', at: '2026-12-11T09:05:00', balance: 520260, ref: 'CLB0000002', account: null, category: 'Food & drink' });
+  assert.deepEqual(parse(TELEBIRR.airtime, 'telebirr'), { direction: 'out', amount: 5000, fee: 0, party: 'Airtime', at: '2026-12-12T18:00:00', balance: 515260, ref: 'CLC0000003', account: null, category: 'Airtime & internet' });
+  assert.deepEqual(parse(TELEBIRR.received, 'telebirr'), { direction: 'in', amount: 200000, fee: 0, party: 'Commercial Bank of Ethiopia', at: '2026-12-13T08:02:00', balance: 715260, ref: 'CLD0000004', account: null, category: 'Income' });
 });
 
 test('cbe messages', () => {
   const at = '2026-12-13T08:01:00';
-  assert.deepEqual(parse(CBE.debit, 'cbe'), { direction: 'out', amount: 200000, fee: 1200, party: null, at, balance: 63400, ref: null, category: 'Other' });
-  assert.deepEqual(parse(CBE.credit, 'cbe'), { direction: 'in', amount: 3000000, fee: 0, party: null, at, balance: 3264600, ref: 'FT00000000CC', category: 'Income' });
-  assert.deepEqual(parse(CBE.transfer, 'cbe'), { direction: 'out', amount: 100000, fee: 58, party: 'Kebede Example', at: '2026-12-14T10:11:12', balance: 2000000, ref: 'FT00000000AA00000000', category: 'People' });
+  assert.deepEqual(parse(CBE.debit, 'cbe'), { direction: 'out', amount: 200000, fee: 1200, party: null, at, balance: 63400, ref: null, account: '0000', category: 'Other' });
+  assert.deepEqual(parse(CBE.credit, 'cbe'), { direction: 'in', amount: 3000000, fee: 0, party: null, at, balance: 3264600, ref: 'FT00000000CC', account: '0000', category: 'Income' });
+  assert.deepEqual(parse(CBE.transfer, 'cbe'), { direction: 'out', amount: 100000, fee: 58, party: 'Kebede Example', at: '2026-12-14T10:11:12', balance: 2000000, ref: 'FT00000000AA00000000', account: '0000', category: 'People' });
 });
 
 test('unknown wording goes to review; codes and failures are ignored', () => {
@@ -70,4 +70,68 @@ test('store: unreadable messages can be dismissed', () => {
   const [r] = s.month().review;
   s.dismiss(r.id);
   assert.equal(new Store(s.serialize()).month().review.length, 0);
+});
+
+test('store: balances, comparison, budgets and trend', () => {
+  const s = new Store('');
+  s.add(inbox);
+  const nov = (day, amount, n) => ({ source: 'telebirr', received: `2026-11-${day}T10:00:00`, body: `You have paid ETB ${amount} for goods purchased from 500000 - Example Shop. Your transaction number is NOV000000${n}.` });
+  s.add([nov('05', '1,000.00', 1), nov('25', '700.00', 2)]);
+  s.setBudget('total', 500000);
+  s.setBudget('Shopping', 100000);
+  s.setBudget('Nope', 100);
+  const d = s.month('2026-12', '2026-12-13');
+  assert.deepEqual(d.accounts.map((a) => [a.source, a.account, a.balance]), [['telebirr', null, 715260], ['cbe', '0000', 63400]]);
+  assert.equal(d.previous.toDate, 100000, 'only compares the same days');
+  assert.equal(s.month('2026-12', '2027-01-02').previous.toDate, 170000, 'finished months compare in full');
+  assert.deepEqual(d.budgets, { total: 500000, Shopping: 100000 });
+  assert.deepEqual(d.trend.map((t) => [t.month, t.spent]), [['2026-11', 170000], ['2026-12', 163450]]);
+  assert.deepEqual(d.parties[0], { name: 'Sara Example', amount: 125200, count: 1 });
+  s.setBudget('Shopping', 0);
+  assert.deepEqual(new Store(s.serialize()).month().budgets, { total: 500000 });
+});
+
+test('store: cash entries can be added and deleted, and survive saving', () => {
+  const s = new Store('');
+  const entry = { direction: 'out', amount: 4500, party: ' Lunch ', category: 'Food & drink', date: '2026-12-03' };
+  const id = s.addManual(entry);
+  assert.equal(s.addManual({ ...entry, amount: 0 }), null);
+  assert.equal(s.addManual({ ...entry, date: 'bad' }), null);
+  assert.equal(s.addManual({ ...entry, date: '2026-13-41' }), null);
+  assert.notEqual(s.addManual(entry), id, 'two identical purchases are both kept');
+  const again = new Store(s.serialize());
+  const t = again.month().transactions.find((x) => x.id === id);
+  assert.deepEqual([t.source, t.amount, t.party, t.category, t.manual], ['cash', 4500, 'Lunch', 'Food & drink', true]);
+  again.remove(id);
+  assert.equal(again.month().transactions.length, 1);
+});
+
+test('store: only cash entries can be deleted', () => {
+  const s = new Store('');
+  s.add(inbox);
+  s.remove(s.month().transactions[0].id);
+  assert.equal(s.month().transactions.length, 6);
+});
+
+test('store: transfers between two accounts at the same bank are not spending', () => {
+  const s = new Store('');
+  s.add([
+    { source: 'cbe', body: CBE.debit, received: '2026-12-13T08:01:00' },
+    { source: 'cbe', body: CBE.credit.replace('********0000', '********1111').replace('30000.00', '2000.00'), received: '2026-12-13T08:01:30' },
+  ]);
+  assert.deepEqual(s.month().totals, { spent: 1200, received: 0, fees: 1200 });
+});
+
+test('csv: quotes text and defuses formulas', () => {
+  const s = new Store('');
+  s.addManual({ direction: 'out', amount: 123456, party: '=1+1, "x"', category: 'Other', date: '2026-12-03' });
+  const [head, row] = s.csv().trim().split('\r\n');
+  assert.match(head, /^Date,Time,/);
+  assert.equal(row, `2026-12-03,12:00,Cash,Out,1234.56,0.00,"'=1+1, ""x""",Other,,,Yes`);
+});
+
+test('store: reads data saved by the first version', () => {
+  const old = JSON.stringify({ version: 1, rules: { 'Sara Example': 'Transport' }, messages: [{ ...inbox[0], id: 'a', note: 'Trip' }] });
+  const [t] = new Store(old).month().transactions;
+  assert.deepEqual([t.category, t.note], ['Transport', 'Trip']);
 });

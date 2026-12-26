@@ -2,13 +2,42 @@
 // the original text, so parser improvements also apply to older messages.
 import { CATEGORIES, parseMessage } from './parser.js';
 
+const SOURCES = { telebirr: 'Telebirr', cbe: 'CBE', cash: 'Cash' };
 const PAIR_WINDOW_MS = 10 * 60e3;
 const ms = (iso) => Date.parse(iso + 'Z');
+
+export const shiftMonth = (month, by) => {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+};
+
+function summarize(transactions) {
+  const totals = { spent: 0, received: 0, fees: 0 };
+  const byCategory = {};
+  const byDay = {};
+  for (const t of transactions) {
+    if (t.direction === 'in') { if (!t.excluded) totals.received += t.amount; continue; }
+    // The fee for moving your own money is still spent.
+    const cost = !t.excluded ? t.amount + t.fee : t.ownTransfer ? t.fee : 0;
+    if (!cost) continue;
+    const category = t.excluded ? 'Other' : t.category;
+    const day = t.at.slice(0, 10);
+    totals.spent += cost;
+    totals.fees += t.fee;
+    byCategory[category] = (byCategory[category] ?? 0) + cost;
+    byDay[day] = (byDay[day] ?? 0) + cost;
+  }
+  return {
+    totals, byDay,
+    byCategory: Object.entries(byCategory).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
+  };
+}
 
 export class Store {
   constructor(saved) {
     const state = saved ? JSON.parse(saved) : {};
-    this.rules = state.rules ?? {};
+    this.rules = state.rules ?? {}; // category for every payment to a name
+    this.budgets = state.budgets ?? {}; // cents per month, by category or 'total'
     this.items = new Map();
     this.refs = new Set();
     for (const m of state.messages ?? []) this.#insert(m);
@@ -17,11 +46,13 @@ export class Store {
 
   serialize() {
     const messages = [...this.items.values()].map(({ parsed, pair, ...message }) => message);
-    return JSON.stringify({ version: 1, rules: this.rules, messages });
+    return JSON.stringify({ version: 2, rules: this.rules, budgets: this.budgets, messages });
   }
 
   #insert(message) {
-    const parsed = parseMessage(message.body, message);
+    const parsed = message.manual
+      ? { status: 'tx', source: 'cash', fee: 0, balance: null, ref: null, account: null, ...message.manual }
+      : parseMessage(message.body, message);
     if (parsed.status === 'ignored') return false;
     // The balance or reference makes a body unique; otherwise the time has to.
     const unique = parsed.ref || parsed.balance != null ? '' : message.received;
@@ -40,58 +71,125 @@ export class Store {
     return added;
   }
 
+  // Something not paid by phone, typed in by the user. Returns its id, or null.
+  addManual({ direction, amount, party, category, date }) {
+    const real = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(ms(`${date}T12:00:00`));
+    if (!real || !Number.isSafeInteger(amount) || amount <= 0 || !CATEGORIES.includes(category)) return null;
+    let n = 1;
+    while (this.items.has(`cash|${n}`)) n++;
+    const id = `cash|${n}`;
+    const at = `${date}T12:00:00`;
+    this.#insert({
+      id, source: 'cash', body: '', received: at,
+      manual: { direction: direction === 'in' ? 'in' : 'out', amount, party: party.trim().slice(0, 80) || null, at, category },
+    });
+    return id;
+  }
+
+  // A deleted message would come straight back on the next read, so only cash can go.
+  remove(id) { if (this.items.get(id)?.manual) this.items.delete(id); }
+
+  setBudget(name, amount) {
+    if (name !== 'total' && !CATEGORIES.includes(name)) return;
+    if (Number.isSafeInteger(amount) && amount > 0) this.budgets[name] = amount;
+    else delete this.budgets[name];
+  }
+
   #transactions() { return [...this.items.values()].filter((m) => m.parsed.status === 'tx'); }
 
-  // Moving money between Telebirr and CBE is not spending: match a debit on one
-  // side with an equal credit on the other within ten minutes.
+  // Moving money between your own accounts is not spending: match a debit on one
+  // with an equal credit on another within ten minutes.
   #pairOwnTransfers() {
-    const all = this.#transactions().sort((a, b) => ms(a.parsed.at) - ms(b.parsed.at));
+    const all = this.#transactions().filter((m) => !m.manual).sort((a, b) => ms(a.parsed.at) - ms(b.parsed.at));
     for (const m of all) m.pair = null;
     const credits = all.filter((m) => m.parsed.direction === 'in');
     for (const debit of all.filter((m) => m.parsed.direction === 'out')) {
       const gap = (c) => Math.abs(ms(c.parsed.at) - ms(debit.parsed.at));
+      const elsewhere = (c) => c.source !== debit.source || c.parsed.account !== debit.parsed.account;
       const match = credits
-        .filter((c) => !c.pair && c.source !== debit.source && c.parsed.amount === debit.parsed.amount && gap(c) <= PAIR_WINDOW_MS)
+        .filter((c) => !c.pair && elsewhere(c) && c.parsed.amount === debit.parsed.amount && gap(c) <= PAIR_WINDOW_MS)
         .sort((a, b) => gap(a) - gap(b))[0];
       if (match) { match.pair = debit.id; debit.pair = match.id; }
     }
   }
 
-  month(month) {
-    const all = this.#transactions();
-    const months = [...new Set(all.map((m) => m.parsed.at.slice(0, 7)))].sort().reverse();
-    month ??= months[0] ?? null;
-    const transactions = all.filter((m) => m.parsed.at.startsWith(month)).map((m) => ({
+  // All transactions with the user's edits applied, newest first.
+  #views() {
+    return this.#transactions().map((m) => ({
       ...m.parsed,
       id: m.id,
       body: m.body,
+      manual: !!m.manual,
       note: m.note ?? '',
       category: m.category ?? (m.parsed.direction === 'out' ? this.rules[m.parsed.party] : undefined) ?? m.parsed.category,
       ownTransfer: !!m.pair,
       excluded: m.excluded ?? !!m.pair,
-    })).sort((a, b) => (a.at < b.at ? 1 : -1));
+    })).reverse().sort((a, b) => b.at.localeCompare(a.at));
+  }
 
-    const totals = { spent: 0, received: 0, fees: 0 };
-    const byCategory = {};
-    const byDay = {};
-    for (const t of transactions) {
-      if (t.direction === 'in') { if (!t.excluded) totals.received += t.amount; continue; }
-      // The fee for moving your own money is still spent.
-      const cost = !t.excluded ? t.amount + t.fee : t.ownTransfer ? t.fee : 0;
-      if (!cost) continue;
-      const category = t.excluded ? 'Other' : t.category;
-      const day = t.at.slice(0, 10);
-      totals.spent += cost;
-      totals.fees += t.fee;
-      byCategory[category] = (byCategory[category] ?? 0) + cost;
-      byDay[day] = (byDay[day] ?? 0) + cost;
+  // `today` (YYYY-MM-DD) lets a month in progress be compared over the same days.
+  month(month, today = '') {
+    const all = this.#views();
+    const months = [...new Set(all.map((t) => t.at.slice(0, 7)))].sort().reverse();
+    month ??= months[0] ?? null;
+    const inMonth = (m) => (m ? all.filter((t) => t.at.startsWith(m)) : []);
+    const transactions = inMonth(month);
+
+    const previousMonth = month && shiftMonth(month, -1);
+    const previous = summarize(inMonth(previousMonth));
+    const lastDay = month && today.startsWith(month) ? today.slice(8) : '31';
+
+    // The newest message with a balance, for each account.
+    const accounts = new Map();
+    for (const t of all) {
+      const key = `${t.source}|${t.account ?? ''}`;
+      if (t.balance != null && !accounts.has(key)) accounts.set(key, { source: t.source, account: t.account, balance: t.balance, at: t.at });
     }
+
+    const parties = new Map();
+    for (const t of transactions) {
+      if (t.direction !== 'out' || t.excluded || !t.party) continue;
+      const p = parties.get(t.party) ?? { name: t.party, amount: 0, count: 0 };
+      p.amount += t.amount + t.fee;
+      p.count++;
+      parties.set(t.party, p);
+    }
+
+    const trend = [];
+    for (let i = 5; month && i >= 0; i--) {
+      const m = shiftMonth(month, -i);
+      if (m >= months.at(-1)) trend.push({ month: m, spent: summarize(inMonth(m)).totals.spent });
+    }
+
     return {
-      month, months, transactions, totals, byDay,
-      byCategory: Object.entries(byCategory).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount),
+      month, months, transactions, trend,
+      ...summarize(transactions),
+      budgets: { ...this.budgets },
+      previous: {
+        month: previousMonth,
+        exists: months.includes(previousMonth),
+        byDay: previous.byDay,
+        toDate: Object.entries(previous.byDay).reduce((sum, [day, v]) => sum + (day.slice(8) <= lastDay ? v : 0), 0),
+      },
+      accounts: [...accounts.values()].sort((a, b) => b.source.localeCompare(a.source)),
+      parties: [...parties.values()].sort((a, b) => b.amount - a.amount),
       review: [...this.items.values()].filter((m) => m.parsed.status === 'review' && !m.dismissed)
-        .map(({ id, body, received }) => ({ id, body, received })).sort((a, b) => (a.received < b.received ? 1 : -1)),
+        .map(({ id, body, received }) => ({ id, body, received })).sort((a, b) => b.received.localeCompare(a.received)),
     };
+  }
+
+  // Everything, oldest first, for a spreadsheet.
+  csv() {
+    const cell = (value) => {
+      let s = String(value ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // a spreadsheet would run these as formulas
+      return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    const head = ['Date', 'Time', 'Method', 'Direction', 'Amount (ETB)', 'Fees (ETB)', 'Name', 'Category', 'Note', 'Reference', 'Counted'];
+    const rows = this.#views().reverse().map((t) => [
+      t.at.slice(0, 10), t.at.slice(11, 16), SOURCES[t.source], t.direction === 'out' ? 'Out' : 'In',
+      (t.amount / 100).toFixed(2), (t.fee / 100).toFixed(2), t.party, t.category, t.note, t.ref, t.excluded ? 'No' : 'Yes']);
+    return [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
   }
 
   update(id, { category, note, excluded, applyToParty }) {

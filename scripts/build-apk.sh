@@ -15,7 +15,7 @@ rm -rf build && mkdir -p build/classes build/gen
   -A web --java build/gen build/res.zip
 find android/src build/gen -name '*.java' -print0 | xargs -0 javac -Xlint:-options --release 17 \
   -classpath "$PLATFORM" -d build/classes
-find build/classes -name '*.class' -print0 | xargs -0 "$TOOLS/d8" --release --min-api 33 --lib "$PLATFORM" --output build
+find build/classes -name '*.class' -print0 | xargs -0 "$TOOLS/d8" --release --min-api 29 --lib "$PLATFORM" --output build
 (cd build && zip -q base.apk classes.dex)
 "$TOOLS/zipalign" -f 4 build/base.apk build/expenses.apk
 

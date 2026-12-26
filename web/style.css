@@ -62,8 +62,7 @@ button.icon svg { display: block; width: 24px; height: 24px; }
 
 #welcome { min-height: 100vh; padding: 12px 24px 32px; display: flex; flex-direction: column; gap: 14px; overflow-x: hidden; }
 #welcome > * { width: 100%; max-width: 440px; margin-inline: auto; }
-#welcome-art { flex: 1; display: grid; place-items: center; min-height: 250px; }
-#welcome-art svg { width: min(100%, 340px); overflow: visible; }
+#welcome #welcome-art { flex: none; display: block; width: calc(100% + 48px); max-width: none; height: 66px; margin: auto -24px; stroke: none; }
 #welcome h1 { font-size: 36px; line-height: 1.08; letter-spacing: -.03em; text-wrap: balance; }
 #welcome p, #welcome li { color: var(--soft); }
 #welcome li { padding: 10px 0; border-top: 1px solid rgb(255 255 255 / .16); }
@@ -85,20 +84,20 @@ main { padding-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr); 
 /* ---- Hero */
 .hero { margin-inline: calc(-1 * max(16px, 50vw - 300px)); text-align: center; }
 .hero p { color: var(--soft); font-size: 15px; padding: 0 24px; text-wrap: balance; }
-.basket { position: relative; width: min(100% - 52px, 380px); margin: 2px auto 12px; }
-.basket svg, #welcome-art svg { display: block; }
-.warp { fill: rgb(255 255 255 / .06); stroke: none; }
-.weft { fill: rgb(0 0 0 / .14); stroke: none; }
-.run { stroke: none; transition: opacity .25s; }
-.run .shade { opacity: .52; }
-.picking .run:not(.picked) { opacity: .2; }
-#centre { position: absolute; inset: 0; margin: auto; width: 41%; height: 40%; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; line-height: 1.2; }
-#centre span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 14px; }
-#centre b { font-size: var(--size, 32px); font-weight: 750; letter-spacing: -.035em; white-space: nowrap; }
-#centre small { color: var(--soft); font-size: 13px; }
-#basket-key { font-size: 13px; }
-#compare { margin-top: 10px; }
-.hero #compare { color: #fff; font-weight: 600; }
+.hero > :not(.tilet) { margin-inline: max(22px, calc(50vw - 280px)); }
+#hero-label { display: block; color: var(--soft); padding-top: 18px; }
+#hero-amount { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-height: 68px; }
+#hero-amount b { font-size: var(--size, 56px); line-height: 68px; font-weight: 750; letter-spacing: -.045em; white-space: nowrap; }
+#hero-amount small { color: var(--soft); font-size: 18px; font-weight: 600; }
+.bars { display: flex; align-items: flex-end; height: 92px; margin-top: 22px; }
+.bars i { flex: 1; margin: 0 1.5px; border-radius: 3px 3px 0 0; background: rgb(255 255 255 / .2); transform-origin: bottom; transition: opacity .2s; }
+.bars .spent { background: var(--gold); }
+.bars .later { background: rgb(255 255 255 / .1); }
+.bars.picking i:not(.picked) { opacity: .35; }
+.ends { display: flex; justify-content: space-between; color: var(--soft); font-size: 12px; padding: 5px 2px 0; }
+.hero .track { background: rgb(255 255 255 / .16); margin-top: 18px; }
+.hero .track i { background: #fff; }
+.hero .track.over i { background: #ff8468; }
 #hero-budget { margin: 14px 0 0; background: rgb(255 255 255 / .1); border: 0; border-radius: 26px; padding: 8px 20px; font-size: 15px; font-weight: 600; max-width: calc(100% - 40px); }
 .hero dl { display: grid; grid-template-columns: 1fr 1fr; max-width: 420px; margin: 20px auto 22px; }
 .hero dl div + div { border-left: 1px solid rgb(255 255 255 / .16); }
@@ -113,6 +112,9 @@ main { padding-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr); 
   background: repeating-conic-gradient(from 45deg, #fff 0 25%, transparent 0 50%) 0 0 / 23px 23px; transform: rotate(45deg); }
 .account span { font-size: 13px; opacity: .88; }
 .account b { font-size: 21px; letter-spacing: -.02em; margin-top: auto; font-variant-numeric: tabular-nums; }
+.account .icon { position: absolute; z-index: 1; top: 3px; right: 3px; color: #fff; }
+.account .icon svg { width: 22px; height: 22px; }
+.account span { padding-right: 32px; }
 .account small { font-size: 12px; opacity: .88; }
 
 /* ---- Lists */
@@ -223,7 +225,7 @@ summary { padding: 12px 0; color: var(--ink-2); font-size: 14px; }
 
 /* ---- Motion: .animate is set only when a screen, month or total changes. */
 @media (prefers-reduced-motion: no-preference) {
-  .animate .run { animation: appear .4s both; }
+  .animate .bars i { animation: grow .6s var(--ease) both; animation-delay: calc(var(--i) * 14ms); }
   .animate .now { stroke-dasharray: 100; animation: draw .9s var(--ease) both; }
   .animate .area, .animate .dot { animation: appear .5s .6s both; }
   .animate .chart .bar { animation: grow .6s var(--ease) both; animation-delay: calc(var(--i, 0) * 50ms); }

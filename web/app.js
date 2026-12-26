@@ -1,4 +1,3 @@
-import { drawBasket } from './basket.js';
 import { CALENDARS } from './calendar.js';
 import { CATEGORIES } from './parser.js';
 import { Store, sum } from './store.js';
@@ -29,7 +28,8 @@ const SPENDING = CATEGORIES.filter((c) => c !== 'Income');
 const badge = (icon) => el('span', { className: 'badge' }, svg('svg', { 'aria-hidden': 'true' }, svg('use', { href: `#c-${icon}` })));
 
 const store = new Store(phone.loadState());
-const { settings } = store; // language, calendar, hidden
+const { settings } = store; // language, calendar, hidden (all amounts), hiddenBalances (by account)
+settings.hiddenBalances ??= {};
 const amharicPhone = navigator.language.startsWith('am');
 settings.language ??= amharicPhone ? 'am' : 'en';
 settings.calendar ??= amharicPhone ? 'ethiopian' : 'gregorian';
@@ -185,8 +185,8 @@ let counting;
 function countTo(node, to, animate) {
   cancelAnimationFrame(counting);
   node.textContent = exact(to);
-  // Long amounts shrink to stay inside the basket.
-  node.style.setProperty('--size', `${Math.min(32, 236 / Math.max(node.textContent.length, 6))}px`);
+  // Long amounts shrink to stay on one line.
+  node.style.setProperty('--size', `${Math.min(58, 470 / Math.max(node.textContent.length, 6))}px`);
   if (!animate || settings.hidden || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const start = performance.now();
   const step = (time) => {
@@ -199,24 +199,13 @@ function countTo(node, to, animate) {
 
 function drawHome(animate) {
   const { totals, budgets, previous, byCategory } = data;
-  const lastMonth = Object.values(previous.byDay).reduce((a, amounts) => a + sum(amounts), 0);
-  const woven = data.transactions.filter((x) => x.direction === 'out' && (!x.excluded || x.ownTransfer && x.fee)).reverse();
-  const cost = (x) => (x.excluded ? x.fee : x.amount + x.fee);
-  const centre = (i) => {
-    const x = woven[i];
-    $('centre-label').textContent = x ? x.note || nameOf(x) : t('spent');
-    $('centre-note').textContent = x ? shortDate(x.at) : settings.language === 'am' ? 'ብር' : 'ETB';
-    countTo($('spent'), x ? cost(x) : totals.spent, !x && animate);
+  const headline = (day) => {
+    $('hero-label').textContent = day ? dayMonth(cal().iso(data.month, day)) : t('spent');
+    countTo($('spent'), day ? sum(data.byDay[day]) : totals.spent, !day && animate);
   };
-  centre(null);
-  drawBasket($('basket'), {
-    runs: woven.map((x) => ({ color: `var(--c-${ICON[x.excluded ? 'Other' : x.category]})`, amount: cost(x) })),
-    full: budgets.total || lastMonth || totals.spent || 1,
-    label: t('basket'),
-    onPick: centre,
-  });
-  $('basket-key').hidden = !budgets.total && !lastMonth;
-  $('basket-key').textContent = budgets.total ? t('fullBudget', { amount: birr(budgets.total) }) : t('fullMonth', { amount: birr(lastMonth), month: previous.month ? nameOfMonth(previous.month) : '' });
+  $('hero-unit').textContent = settings.language === 'am' ? 'ብር' : 'ETB';
+  headline(null);
+  drawDays(headline);
 
   const diff = totals.spent - previous.toDate;
   $('compare').hidden = !previous.exists;
@@ -224,6 +213,9 @@ function drawHome(animate) {
     const key = Math.abs(diff) < 100 ? 'same' : (diff > 0 ? 'more' : 'less') + (daysLeft() ? 'SoFar' : '');
     $('compare').textContent = t(key, { amount: birr(Math.abs(diff)), month: nameOfMonth(previous.month) });
   }
+  $('hero-track').hidden = !budgets.total;
+  $('hero-track').classList.toggle('over', totals.spent > budgets.total);
+  $('hero-track').firstElementChild.style.width = `${Math.min(100, (totals.spent / (budgets.total || 1)) * 100)}%`;
   $('hero-budget').textContent = budgets.total ? budgetText() : t('setBudget');
   $('hero-budget').onclick = () => (budgets.total ? go('budget') : editLimit('total'));
   $('received').textContent = exactBirr(totals.received);
@@ -231,10 +223,18 @@ function drawHome(animate) {
 
   $('accounts').hidden = !data.accounts.length;
   const several = data.accounts.filter((a) => a.source === 'cbe').length > 1;
-  $('accounts').replaceChildren(...data.accounts.map((a) => el('div', { className: `account ${a.source}` },
-    el('span', { textContent: `${t('balance', { account: t(a.source) })}${several && a.account ? ` (${a.account})` : ''}` }),
-    el('b', { textContent: exact(a.balance) }),
-    el('small', { textContent: t('asOf', { date: `${shortDate(a.at)}, ${a.at.slice(11, 16)}` }) }))));
+  $('accounts').replaceChildren(...data.accounts.map((a) => {
+    const name = `${t(a.source)}${several && a.account ? ` (${a.account})` : ''}`;
+    const hidden = isBalanceHidden(a);
+    const eye = el('button', { className: 'icon', ariaLabel: t(hidden ? 'showBalance' : 'hideBalance', { account: name }) },
+      svg('svg', { 'aria-hidden': 'true' }, svg('use', { href: hidden ? '#i-eye-off' : '#i-eye' })));
+    eye.hidden = !!settings.hidden; // the eye at the top already covers everything
+    eye.onclick = () => { settings.hiddenBalances[accountKey(a)] = !hidden; save(); };
+    return el('div', { className: `account ${a.source}` },
+      el('span', { textContent: t('balance', { account: name }) }), eye,
+      el('b', { textContent: hidden ? '••••' : exact(a.balance) }),
+      el('small', { textContent: t('asOf', { date: `${shortDate(a.at)}, ${a.at.slice(11, 16)}` }) }));
+  }));
 
   $('empty').hidden = data.months.length > 0 || data.review.length > 0;
   $('home-cats-card').hidden = !byCategory.length;
@@ -250,6 +250,34 @@ function drawHome(animate) {
   $('review-title').textContent = t('unread', { count: data.review.length });
   $('review-list').replaceChildren(...data.review.map((r) => el('li', {}, settings.hidden ? r.body.replace(/\d/g, '•') : r.body,
     el('button', { textContent: t('dismiss'), onclick: () => { store.dismiss(r.id); save(); } }))));
+}
+
+const accountKey = (x) => `${x.source}|${x.account ?? ''}`;
+const isBalanceHidden = (x) => !!settings.hiddenBalances[accountKey(x)];
+
+// One bar for each day of the month. Tapping a day shows its total above.
+function drawDays(onPick) {
+  const count = cal().daysIn(data.month);
+  const totals = Array.from({ length: count }, (_, i) => sum(data.byDay[i + 1]));
+  const max = Math.max(...totals, 1);
+  const last = daysLeft() ? cal().dayOf(today()) : count;
+  let picked = null;
+  const bars = totals.map((v, i) => {
+    const bar = el('i', { className: i >= last ? 'later' : v ? 'spent' : '' });
+    bar.style.height = v ? `${Math.max(6, (v / max) * 100)}%` : '3px';
+    bar.style.setProperty('--i', i);
+    return bar;
+  });
+  const chart = el('div', { className: 'bars', role: 'img', ariaLabel: t('byDay') }, ...bars);
+  chart.onclick = (e) => {
+    const box = chart.getBoundingClientRect();
+    const day = Math.max(1, Math.min(count, Math.ceil(((e.clientX - box.x) / box.width) * count)));
+    picked = day === picked || day > last ? null : day;
+    chart.classList.toggle('picking', picked !== null);
+    bars.forEach((bar, i) => bar.classList.toggle('picked', i + 1 === picked));
+    onPick(picked);
+  };
+  $('days').replaceChildren(chart, el('div', { className: 'ends' }, el('span', { textContent: '1' }), el('span', { textContent: count })));
 }
 
 function categoryRow(c, max) {
@@ -394,7 +422,7 @@ function drawMonths() {
 
 // ---- Budget
 
-// Half a basket: stitches fill from the left as the budget is used.
+// A half circle of stitches that fill from the left as the budget is used.
 function gauge(spent, limit) {
   const root = svg('svg', { viewBox: '-170 -165 340 170', 'aria-hidden': 'true' });
   const COLUMNS = 31, on = Math.round(Math.min(1, spent / limit) * COLUMNS);
@@ -475,7 +503,7 @@ function edit(x) {
   $('counted').checked = !x.excluded;
   $('edit-original').hidden = x.manual || settings.hidden; // the message shows amounts
   $('edit-original').open = false;
-  $('edit-body').textContent = x.body;
+  $('edit-body').textContent = isBalanceHidden(x) ? x.body.replace(/(balance\s*(?:is|:)?\s*(?:ETB|Birr)\s*)[\d,.]*\d/gi, '$1••••') : x.body;
   $('delete').hidden = !x.manual;
   $('edit').showModal();
 }
@@ -554,10 +582,4 @@ let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width && data) { width = innerWidth; render(); } });
 
 fillWords();
-if (!phone.hasPermission()) {
-  // A made-up pattern, only to show what the basket looks like.
-  const colors = ['people', 'bills', 'other', 'food', 'bills', 'health', 'other', 'people', 'transport', 'other', 'airtime', 'bills', 'cash'];
-  document.body.classList.add('animate');
-  drawBasket($('welcome-art'), { runs: Array.from({ length: 54 }, (_, i) => ({ color: `var(--c-${colors[i % colors.length]})`, amount: 6 })), full: 324 });
-}
 refresh();

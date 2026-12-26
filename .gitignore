@@ -1,0 +1,9 @@
+node_modules/
+build/
+.DS_Store
+.env*
+*.keystore
+*.jks
+# Real messages must never be committed
+private/
+*.db

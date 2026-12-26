@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'">
+<title>Expenses</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<section id="welcome" class="center" hidden>
+  <h1>See where your money goes</h1>
+  <p>This app reads your payment messages from 127 (Telebirr) and CBE, and no other messages. They stay on this phone: the app has no internet access.</p>
+  <button id="allow" class="primary">Allow message access</button>
+  <div id="denied" hidden>
+    <p>Android hasn't allowed access. Open the app's settings, tap Permissions, then SMS, then Allow. If SMS can't be changed, tap the three dots at the top of the app's settings and choose "Allow restricted settings" first.</p>
+    <button id="settings">Open app settings</button>
+  </div>
+</section>
+<section id="empty" class="center" hidden>
+  <h1>No payments found</h1>
+  <p>There are no payment messages from 127 or CBE on this phone yet. New ones appear here when you open the app.</p>
+</section>
+<main id="content" hidden>
+  <nav aria-label="Month">
+    <button id="prev" aria-label="Previous month">‹</button>
+    <h1 id="month" aria-live="polite"></h1>
+    <button id="next" aria-label="Next month">›</button>
+  </nav>
+  <section class="card totals">
+    <span>Spent</span>
+    <b id="spent"></b>
+    <small id="fees"></small>
+    <div><span>Received</span> <strong id="received"></strong></div>
+  </section>
+  <section class="card"><h2>Spent per day (ETB)</h2><div id="days" class="days"></div></section>
+  <section class="card"><h2>Spent by category (ETB)</h2><div id="cats"></div></section>
+  <section id="review" class="card" hidden>
+    <h2>Messages I couldn't read</h2>
+    <p>These mention an amount but aren't counted.</p>
+    <ul id="review-list"></ul>
+  </section>
+  <section class="card">
+    <h2>Transactions</h2>
+    <div class="filters">
+      <input id="search" type="search" placeholder="Search" aria-label="Search transactions">
+      <select id="source" aria-label="Payment method">
+        <option value="">All</option><option value="telebirr">Telebirr</option><option value="cbe">CBE</option>
+      </select>
+    </div>
+    <ul id="rows"></ul>
+    <p id="no-rows" hidden>Nothing matches.</p>
+  </section>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="edit" aria-labelledby="edit-title">
+  <h2 id="edit-title"></h2>
+  <p id="edit-info"></p>
+  <label id="category-field">Category <select id="category"></select></label>
+  <label id="party-field" class="check"><input id="apply" type="checkbox"> <span id="apply-text"></span></label>
+  <label>Note <input id="note" maxlength="200" placeholder="What was this for?"></label>
+  <label class="check"><input id="counted" type="checkbox"> Count this in my totals</label>
+  <details><summary>Original message</summary><p id="edit-body"></p></details>
+  <div class="actions"><button id="cancel">Cancel</button><button id="save" class="primary">Save</button></div>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

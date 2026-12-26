@@ -13,12 +13,14 @@ import android.provider.Settings;
 import android.provider.Telephony;
 import android.util.AtomicFile;
 import android.util.Log;
+import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.LinearLayout;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -49,20 +51,30 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.page));
+        web.setBackgroundColor(getColor(R.color.brand));
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.setWebViewClient(new Screens());
         web.addJavascriptInterface(new Phone(), "Phone");
 
-        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
-        root.addView(web);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        // A strip in the header's color sits behind the status bar, then the screens.
+        View strip = new View(this);
+        strip.setBackgroundColor(getColor(R.color.brand));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(getColor(R.color.page));
+        root.addView(strip, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0));
+        root.addView(web, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets i = insets.getInsets(WindowInsets.Type.systemBars()
                         | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(i.left, i.top, i.right, i.bottom);
+                view.setPadding(i.left, 0, i.right, i.bottom);
+                strip.getLayoutParams().height = i.top;
+                strip.requestLayout();
                 return WindowInsets.CONSUMED;
             });
         }

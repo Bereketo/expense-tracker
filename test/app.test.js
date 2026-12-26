@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMessage } from '../web/parser.js';
+import { CALENDARS } from '../web/calendar.js';
+import { TEXT } from '../web/text.js';
+import { CATEGORIES, parseMessage } from '../web/parser.js';
 import { Store } from '../web/store.js';
 import { CBE, TELEBIRR } from './fixtures.js';
 
@@ -134,4 +136,38 @@ test('store: reads data saved by the first version', () => {
   const old = JSON.stringify({ version: 1, rules: { 'Sara Example': 'Transport' }, messages: [{ ...inbox[0], id: 'a', note: 'Trip' }] });
   const [t] = new Store(old).month().transactions;
   assert.deepEqual([t.category, t.note], ['Transport', 'Trip']);
+});
+
+test('ethiopian calendar agrees with the platform for ten years', () => {
+  const cal = CALENDARS.ethiopian;
+  const f = new Intl.DateTimeFormat('en-u-ca-ethiopic', { timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric' });
+  for (let t = Date.UTC(2020, 0, 1); t < Date.UTC(2030, 0, 1); t += 864e5) {
+    const iso = new Date(t).toISOString().slice(0, 10);
+    const want = Object.fromEntries(f.formatToParts(t).map((p) => [p.type, parseInt(p.value, 10)]));
+    const got = cal.parts(iso);
+    assert.deepEqual([got.year, got.month, got.day], [want.year, want.month, want.day], iso);
+    assert.equal(cal.iso(cal.monthOf(iso), got.day), iso);
+  }
+  assert.deepEqual(cal.parts('2026-12-26'), { year: 2019, month: 4, day: 17 });
+  assert.deepEqual([cal.daysIn('2015-13'), cal.daysIn('2016-13'), cal.daysIn('2016-12')], [6, 5, 30]);
+  assert.deepEqual([cal.shift('2019-01', -1), cal.shift('2018-13', 1), cal.before('2019-01'), cal.before('2018-13')], ['2018-13', '2019-01', '2018-12', null]);
+  assert.equal(CALENDARS.gregorian.shift('2026-01', -1), '2025-12');
+});
+
+test('store: groups by ethiopian month', () => {
+  const s = new Store('');
+  const add = (date) => s.addManual({ direction: 'out', amount: 1000, party: 'x', category: 'Other', date });
+  ['2026-12-09', '2026-12-10', '2026-12-26'].forEach(add); // 30 Hidar, 1 and 17 Tahsas
+  const d = s.month('2019-04', '2026-12-26', CALENDARS.ethiopian);
+  assert.deepEqual(d.months, ['2019-04', '2019-03']);
+  assert.deepEqual(d.byDay, { 1: { Other: 1000 }, 17: { Other: 1000 } });
+  assert.equal(d.previous.toDate, 0, '30 Hidar is after the 17th');
+  assert.deepEqual(d.trend.map((t) => t.spent), [1000, 2000]);
+});
+
+test('languages have the same texts, and the same blanks to fill', () => {
+  const blanks = (s) => (s.match(/\{\w+\}/g) ?? []).sort();
+  assert.deepEqual(Object.keys(TEXT.am).sort(), Object.keys(TEXT.en).sort());
+  for (const k of Object.keys(TEXT.en)) assert.deepEqual(blanks(TEXT.am[k]), blanks(TEXT.en[k]), k);
+  for (const c of CATEGORIES) assert.ok(TEXT.am[c], c);
 });

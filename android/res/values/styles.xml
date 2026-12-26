@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page">#f1f5f3</color>
+    <!-- The same values as "page" and "brand" in web/style.css. -->
+    <color name="page">#eef3f0</color>
+    <color name="brand">#0a3a2f</color>
+    <color name="icon_bg">#0a3a2f</color>
     <bool name="light">true</bool>
-    <color name="icon_bg">#0e4a3c</color>
     <style name="App" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
-        <item name="android:windowBackground">@color/page</item>
-        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowBackground">@color/brand</item>
+        <item name="android:statusBarColor">@color/brand</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">@bool/light</item>
     </style>
 </resources>

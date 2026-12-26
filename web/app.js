@@ -1,10 +1,14 @@
+import { drawBasket } from './basket.js';
+import { CALENDARS } from './calendar.js';
 import { CATEGORIES } from './parser.js';
-import { Store, shiftMonth } from './store.js';
+import { Store, sum } from './store.js';
+import { monthName, shortMonth, translate, weekday } from './text.js';
 
 // Provided by MainActivity on the phone, or by made-up data in `npm run demo`.
 const phone = window.Phone ?? (await import('/demo-phone.js')).phone;
 
 const $ = (id) => document.getElementById(id);
+const all = (selector) => document.querySelectorAll(selector);
 const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
   n.append(...kids);
@@ -16,32 +20,20 @@ const svg = (tag, attrs = {}, ...kids) => {
   n.append(...kids);
   return n;
 };
-const badge = (icon) => el('span', { className: 'badge' }, svg('svg', { 'aria-hidden': 'true' }, svg('use', { href: `#c-${icon}` })));
 
-const money = (c) => (c / 100).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const round = (c) => Math.round(c / 100).toLocaleString('en');
-const short = (v) => (v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 10000 ? `${+(v / 1000).toFixed(1)}K` : v.toLocaleString('en'));
-const cents = (text) => {
-  const s = text.replace(/[,\s]/g, '');
-  return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : 0;
-};
-const date = (iso, o) => new Date(iso.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', ...o });
-const monthName = (m, o = { month: 'long' }) => date(`${m}-01`, o);
-const daysIn = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate();
-const dayKey = (m, d) => `${m}-${String(d).padStart(2, '0')}`;
-const addisTime = (epoch) => new Date(epoch + 3 * 3600e3).toISOString().slice(0, 19);
-const today = () => addisTime(Date.now()).slice(0, 10);
-
-const METHOD = { telebirr: 'Telebirr', cbe: 'CBE', cash: 'Cash' };
 const ICON = {
   'Food & drink': 'food', Transport: 'transport', Shopping: 'shopping', 'Airtime & internet': 'airtime',
   'Bills & utilities': 'bills', Health: 'health', People: 'people', Cash: 'cash', Other: 'other', Income: 'income',
 };
 const SPENDING = CATEGORIES.filter((c) => c !== 'Income');
-const nameOf = (t) => t.party ?? (t.manual ? (t.direction === 'out' ? 'Cash spending' : 'Cash received')
-  : `${METHOD[t.source]} ${t.direction === 'out' ? 'payment' : 'money received'}`);
+const badge = (icon) => el('span', { className: 'badge' }, svg('svg', { 'aria-hidden': 'true' }, svg('use', { href: `#c-${icon}` })));
 
 const store = new Store(phone.loadState());
+const { settings } = store; // language, calendar, hidden
+const amharicPhone = navigator.language.startsWith('am');
+settings.language ??= amharicPhone ? 'am' : 'en';
+settings.calendar ??= amharicPhone ? 'ethiopian' : 'gregorian';
+
 let data;
 let month; // undefined follows the current month
 let tab = 'home';
@@ -50,22 +42,91 @@ let editing;
 let limiting;
 let manualIn = false;
 
+// ---- Words, amounts and dates
+
+const t = (key, blanks) => translate(settings.language, key, blanks);
+const cal = () => CALENDARS[settings.calendar];
+const nameOfMonth = (key) => monthName(settings.language, settings.calendar, key);
+
+const digits = (c, places) => (settings.hidden ? '••••' : (c / 100).toLocaleString('en', { minimumFractionDigits: places, maximumFractionDigits: places }));
+const exact = (c) => digits(c, 2);
+const round = (c) => digits(c, 0);
+const birr = (c) => t('money', { n: round(c) });
+const exactBirr = (c) => t('money', { n: exact(c) });
+const short = (v) => (settings.hidden ? '••' : v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 10000 ? `${+(v / 1000).toFixed(1)}K` : v.toLocaleString('en'));
+const cents = (text) => {
+  const s = text.replace(/[,\s]/g, '');
+  return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : 0;
+};
+
+const addisTime = (epoch) => new Date(epoch + 3 * 3600e3).toISOString().slice(0, 19);
+const today = () => addisTime(Date.now()).slice(0, 10);
+const dayMonth = (iso) => {
+  const name = nameOfMonth(cal().monthOf(iso));
+  const day = cal().dayOf(iso);
+  return settings.language === 'am' ? `${name} ${day}` : `${day} ${name}`;
+};
+const shortDate = (iso) => {
+  const name = shortMonth(settings.language, settings.calendar, cal().monthOf(iso));
+  const day = cal().dayOf(iso);
+  return settings.language === 'am' ? `${name} ${day}` : `${day} ${name}`;
+};
+const fullDate = (iso) => `${dayMonth(iso)}${settings.language === 'am' ? '፣' : ''} ${cal().parts(iso).year}`;
+const withWeekday = (iso) => `${weekday(settings.language, iso)}${settings.language === 'am' ? '፣' : ''} ${dayMonth(iso)}`;
+
+const nameOf = (x) => {
+  if (x.party && x.party !== 'Airtime' && x.party !== 'Cash withdrawal') return x.party;
+  if (x.party) return t(x.party === 'Airtime' ? 'Airtime & internet' : 'withdrawals');
+  if (x.manual) return t(x.direction === 'out' ? 'cashOut' : 'cashIn');
+  return t(x.direction === 'out' ? 'payment' : 'moneyIn', { account: t(x.source) });
+};
+
+function fillWords() {
+  document.documentElement.lang = settings.language;
+  for (const n of all('[data-t]')) n.textContent = t(n.dataset.t);
+  for (const n of all('[data-label]')) n.ariaLabel = t(n.dataset.label);
+  for (const n of all('[data-hint]')) n.placeholder = t(n.dataset.hint);
+  const options = {
+    language: [['en', 'English'], ['am', 'አማርኛ']],
+    calendar: [['gregorian', t('gregorian')], ['ethiopian', t('ethiopian')]],
+  };
+  for (const n of all('[data-setting]')) {
+    const name = n.dataset.setting;
+    n.role = 'group';
+    n.ariaLabel = t(name);
+    n.replaceChildren(...options[name].map(([value, label]) => {
+      const b = el('button', { textContent: label, ariaPressed: String(settings[name] === value) });
+      b.onclick = () => {
+        if (settings[name] === value) return;
+        settings[name] = value;
+        if (name === 'calendar') month = undefined;
+        phone.saveState(store.serialize());
+        fillWords();
+        if (!$('app').hidden) render(true);
+      };
+      return b;
+    }));
+  }
+}
+
 // ---- Reading and saving
 
 function refresh() {
   const allowed = phone.hasPermission();
+  const opening = $('app').hidden;
   $('welcome').hidden = allowed;
   $('app').hidden = !allowed;
   if (!allowed) return;
-  const messages = JSON.parse(phone.readMessages()).map(({ address, body, date: sent }) => ({
-    source: address.toUpperCase() === 'CBE' ? 'cbe' : 'telebirr', body, received: addisTime(sent),
+  const messages = JSON.parse(phone.readMessages()).map(({ address, body, date }) => ({
+    source: address.toUpperCase() === 'CBE' ? 'cbe' : 'telebirr', body, received: addisTime(date),
   }));
-  if (store.add(messages)) phone.saveState(store.serialize());
-  render();
+  const added = store.add(messages);
+  if (added) phone.saveState(store.serialize());
+  render(opening || added > 0);
 }
 window.refresh = refresh;
 window.onPermission = (granted) => { $('denied').hidden = granted; refresh(); };
-window.onExport = (saved) => { if (saved) toast('Saved your spreadsheet file'); };
+window.onExport = (saved) => { if (saved) toast(t('exported')); };
 // The phone's back button closes a sheet, then returns to Home, then leaves.
 window.goBack = () => {
   const open = document.querySelector('dialog[open]');
@@ -81,140 +142,175 @@ function toast(text) {
   $('toast').textContent = text;
   $('toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3000);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2500);
 }
 
 // ---- Screens
 
 function go(name) {
   tab = name;
-  render();
+  render(true);
   scrollTo(0, 0);
 }
 
-function render() {
-  const now = today().slice(0, 7);
-  data = store.month(month ?? now, today());
+// Charts move only when there is something new to see, not on every redraw.
+function render(animate = false) {
+  const now = cal().monthOf(today());
+  data = store.month(month ?? now, today(), cal());
+  document.body.classList.toggle('animate', animate);
   $('tip').hidden = true;
-  $('month').textContent = monthName(data.month, { month: 'long', year: 'numeric' });
+  $('month').textContent = `${nameOfMonth(data.month)} ${data.month.split('-')[0]}`;
   $('prev').disabled = !data.months.length || data.month <= data.months.at(-1);
   $('next').disabled = data.month >= now;
+  $('hide').ariaLabel = t(settings.hidden ? 'show' : 'hide');
+  $('hide').querySelector('use').setAttribute('href', settings.hidden ? '#i-eye-off' : '#i-eye');
   for (const name of ['home', 'activity', 'trends', 'budget']) $(name).hidden = name !== tab;
-  $('add').hidden = tab !== 'home' && tab !== 'activity';
-  for (const b of $('tabs').children) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  ({ home: drawHome, activity: drawActivity, trends: drawTrends, budget: drawBudget })[tab]();
+  for (const b of all('#tabs [data-go]')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  ({ home: drawHome, activity: drawActivity, trends: drawTrends, budget: drawBudget })[tab](animate);
 }
 
 function daysLeft() {
-  const now = today();
-  return now.startsWith(data.month) ? daysIn(data.month) - +now.slice(8) + 1 : 0;
+  return cal().monthOf(today()) === data.month ? cal().daysIn(data.month) - cal().dayOf(today()) + 1 : 0;
 }
 
-function drawHome() {
-  const { totals, budgets, previous } = data;
-  $('spent').replaceChildren(el('small', { textContent: 'ETB' }), money(totals.spent));
-  $('received').textContent = `ETB ${money(totals.received)}`;
-  $('fees').textContent = `ETB ${money(totals.fees)}`;
-
+function budgetText() {
+  const { total } = data.budgets;
+  const rest = total - data.totals.spent;
   const left = daysLeft();
-  const diff = totals.spent - previous.toDate;
-  const when = left ? `than this time in ${monthName(previous.month)}` : `than in ${monthName(previous.month)}`;
-  $('compare').hidden = !previous.exists;
-  $('compare').textContent = Math.abs(diff) < 100 ? `About the same as ${monthName(previous.month)}` : `ETB ${round(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} ${when}`;
+  if (rest < 0) return t('overBudget', { amount: birr(-rest) });
+  return left ? t('leftPerDay', { amount: birr(rest), daily: birr(rest / left) }) : t('left', { amount: birr(rest) });
+}
 
-  const total = budgets.total;
-  $('hero-budget').hidden = !total;
-  $('hero-set').hidden = !!total;
-  if (total) {
-    const rest = total - totals.spent;
-    $('hero-bar').style.width = `${Math.min(100, (totals.spent / total) * 100)}%`;
-    $('hero-left').textContent = rest < 0 ? `ETB ${round(-rest)} over your ETB ${round(total)} budget`
-      : left ? `ETB ${round(rest)} left, about ${round(rest / left)} a day` : `ETB ${round(rest)} under your ETB ${round(total)} budget`;
+let counting;
+function countTo(node, to, animate) {
+  cancelAnimationFrame(counting);
+  node.textContent = exact(to);
+  // Long amounts shrink to stay inside the basket.
+  node.style.setProperty('--size', `${Math.min(32, 236 / Math.max(node.textContent.length, 6))}px`);
+  if (!animate || settings.hidden || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const start = performance.now();
+  const step = (time) => {
+    const p = Math.min(1, Math.max(0, time - start) / 800);
+    node.textContent = exact(p < 1 ? Math.round(to * (1 - (1 - p) ** 4)) : to);
+    if (p < 1) counting = requestAnimationFrame(step);
+  };
+  counting = requestAnimationFrame(step);
+}
+
+function drawHome(animate) {
+  const { totals, budgets, previous, byCategory } = data;
+  const lastMonth = Object.values(previous.byDay).reduce((a, amounts) => a + sum(amounts), 0);
+  const woven = data.transactions.filter((x) => x.direction === 'out' && (!x.excluded || x.ownTransfer && x.fee)).reverse();
+  const cost = (x) => (x.excluded ? x.fee : x.amount + x.fee);
+  const centre = (i) => {
+    const x = woven[i];
+    $('centre-label').textContent = x ? x.note || nameOf(x) : t('spent');
+    $('centre-note').textContent = x ? shortDate(x.at) : settings.language === 'am' ? 'ብር' : 'ETB';
+    countTo($('spent'), x ? cost(x) : totals.spent, !x && animate);
+  };
+  centre(null);
+  drawBasket($('basket'), {
+    runs: woven.map((x) => ({ color: `var(--c-${ICON[x.excluded ? 'Other' : x.category]})`, amount: cost(x) })),
+    full: budgets.total || lastMonth || totals.spent || 1,
+    label: t('basket'),
+    onPick: centre,
+  });
+  $('basket-key').hidden = !budgets.total && !lastMonth;
+  $('basket-key').textContent = budgets.total ? t('fullBudget', { amount: birr(budgets.total) }) : t('fullMonth', { amount: birr(lastMonth), month: previous.month ? nameOfMonth(previous.month) : '' });
+
+  const diff = totals.spent - previous.toDate;
+  $('compare').hidden = !previous.exists;
+  if (previous.exists) {
+    const key = Math.abs(diff) < 100 ? 'same' : (diff > 0 ? 'more' : 'less') + (daysLeft() ? 'SoFar' : '');
+    $('compare').textContent = t(key, { amount: birr(Math.abs(diff)), month: nameOfMonth(previous.month) });
   }
+  $('hero-budget').textContent = budgets.total ? budgetText() : t('setBudget');
+  $('hero-budget').onclick = () => (budgets.total ? go('budget') : editLimit('total'));
+  $('received').textContent = exactBirr(totals.received);
+  $('fees').textContent = exactBirr(totals.fees);
 
   $('accounts').hidden = !data.accounts.length;
   const several = data.accounts.filter((a) => a.source === 'cbe').length > 1;
-  $('accounts').replaceChildren(...data.accounts.map((a) => el('div', { className: 'card' },
-    el('span', { textContent: `${METHOD[a.source]} balance${several && a.account ? ` (${a.account})` : ''}` }),
-    el('b', { textContent: money(a.balance) }),
-    el('small', { textContent: `As of ${date(a.at, { day: 'numeric', month: 'short' })}, ${a.at.slice(11, 16)}` }))));
+  $('accounts').replaceChildren(...data.accounts.map((a) => el('div', { className: `account ${a.source}` },
+    el('span', { textContent: `${t('balance', { account: t(a.source) })}${several && a.account ? ` (${a.account})` : ''}` }),
+    el('b', { textContent: exact(a.balance) }),
+    el('small', { textContent: t('asOf', { date: `${shortDate(a.at)}, ${a.at.slice(11, 16)}` }) }))));
 
   $('empty').hidden = data.months.length > 0 || data.review.length > 0;
-  $('review').hidden = !data.review.length;
-  $('review-title').textContent = data.review.length === 1 ? "1 message I couldn't read" : `${data.review.length} messages I couldn't read`;
-  $('review-list').replaceChildren(...data.review.map((r) => el('li', {}, r.body,
-    el('button', { textContent: 'Dismiss', onclick: () => { store.dismiss(r.id); save(); } }))));
-  $('home-cats-card').hidden = !data.byCategory.length;
-  $('home-cats').replaceChildren(...categoryBars(data.byCategory.slice(0, 4)));
+  $('home-cats-card').hidden = !byCategory.length;
+  $('share').replaceChildren(...SPENDING.map((c) => byCategory.find((x) => x.name === c)).filter(Boolean).map((c) => {
+    const part = el('i', { className: `c-${ICON[c.name]}` });
+    part.style.flexGrow = c.amount;
+    return part;
+  }));
+  $('home-cats').replaceChildren(...byCategory.slice(0, 4).map((c) => categoryRow(c)));
   $('recent-card').hidden = !data.transactions.length;
-  $('recent').replaceChildren(...data.transactions.slice(0, 5).map((t) => row(t, true)));
+  $('recent').replaceChildren(...data.transactions.slice(0, 5).map((x) => row(x, true)));
+  $('review').hidden = !data.review.length;
+  $('review-title').textContent = t('unread', { count: data.review.length });
+  $('review-list').replaceChildren(...data.review.map((r) => el('li', {}, settings.hidden ? r.body.replace(/\d/g, '•') : r.body,
+    el('button', { textContent: t('dismiss'), onclick: () => { store.dismiss(r.id); save(); } }))));
 }
 
-function categoryBars(list) {
-  const max = data.byCategory[0]?.amount;
-  return list.map((c) => {
+function categoryRow(c, max) {
+  const share = Math.round((c.amount / data.totals.spent) * 100);
+  const kids = [badge(ICON[c.name]), el('span', { textContent: t(c.name) }), el('span', { className: 'value', textContent: exact(c.amount) })];
+  if (max) {
     const bar = el('i', { className: 'bar' });
     bar.style.width = `${(c.amount / max) * 100}%`;
-    return el('button', { className: 'cat', onclick: () => { filter = { category: c.name }; $('search').value = ''; go('activity'); } },
-      badge(ICON[c.name]), el('span', { textContent: c.name }), el('span', { className: 'value', textContent: money(c.amount) }), bar);
-  });
+    kids.push(bar);
+  } else kids.push(el('span', { className: 'sub', textContent: share ? `${share}%` : '<1%' }));
+  return el('button', { className: `cat c-${ICON[c.name]}`, onclick: () => { filter = { category: c.name }; $('search').value = ''; go('activity'); } }, ...kids);
 }
 
-function row(t, withDate) {
-  const out = t.direction === 'out';
-  const status = t.ownTransfer ? 'Between your accounts' : t.excluded ? 'Not counted' : t.category;
-  const time = t.manual ? '' : t.at.slice(11, 16);
-  const details = [[withDate && date(t.at, { day: 'numeric', month: 'short' }), time].filter(Boolean).join(', '), METHOD[t.source], status];
-  return el('button', { className: `${out ? '' : 'in'} ${t.excluded ? 'off' : ''}`, onclick: () => edit(t) },
-    badge(t.ownTransfer ? 'move' : ICON[t.category]),
-    el('span', { className: 'name', textContent: t.note || nameOf(t) }),
-    el('span', { className: 'amount', textContent: `${out ? '−' : '+'}${money(t.amount + t.fee)}` }),
-    el('small', { textContent: details.filter(Boolean).join(' · ') }));
+function row(x, withDate) {
+  const out = x.direction === 'out';
+  const icon = x.ownTransfer ? 'move' : ICON[x.category];
+  const status = t(x.ownTransfer ? 'ownTransfer' : x.excluded ? 'notCounted' : x.category);
+  const when = [withDate && shortDate(x.at), !x.manual && x.at.slice(11, 16)].filter(Boolean).join(', ');
+  return el('button', { className: `c-${icon} ${out ? '' : 'in'} ${x.excluded ? 'off' : ''}`, onclick: () => edit(x) },
+    badge(icon),
+    el('span', { className: 'name', textContent: x.note || nameOf(x) }),
+    el('span', { className: 'amount', textContent: `${out ? '−' : '+'}${exact(x.amount + x.fee)}` }),
+    el('small', { textContent: [when, t(x.source), status].filter(Boolean).join(' · ') }));
 }
 
 function drawActivity() {
-  const options = [['All', null], ['Telebirr', { source: 'telebirr' }], ['CBE', { source: 'cbe' }], ['Cash', { source: 'cash' }],
-    ...data.byCategory.map((c) => [c.name === 'Cash' ? 'Cash withdrawals' : c.name, { category: c.name }])];
+  const options = [[t('all'), null], ...['telebirr', 'cbe', 'cash'].map((source) => [t(source), { source }]),
+    ...data.byCategory.map((c) => [t(c.name === 'Cash' ? 'withdrawals' : c.name), { category: c.name }])];
   const same = (a, b) => a?.source === b?.source && a?.category === b?.category;
   if (!options.some(([, f]) => same(f, filter))) filter = null;
-  $('chips').replaceChildren(...options.map(([label, f]) => {
-    const b = el('button', { textContent: label, onclick: () => { filter = f; drawActivity(); } });
-    b.setAttribute('aria-pressed', same(f, filter));
-    return b;
-  }));
+  $('chips').replaceChildren(...options.map(([label, f]) => el('button', {
+    textContent: label, ariaPressed: String(same(f, filter)), onclick: () => { filter = f; render(); },
+  })));
   const pressed = $('chips').querySelector('[aria-pressed=true]');
   $('chips').scrollLeft = pressed.offsetLeft - ($('chips').clientWidth - pressed.offsetWidth) / 2;
 
   const q = $('search').value.trim().toLowerCase();
-  const list = data.transactions.filter((t) => (!filter?.source || t.source === filter.source) &&
-    (!filter?.category || (t.category === filter.category && t.direction === 'out')) &&
-    (!q || `${nameOf(t)} ${t.note} ${t.category} ${t.ref ?? ''} ${money(t.amount)} ${t.amount / 100}`.toLowerCase().includes(q)));
+  const plain = (c) => (c / 100).toLocaleString('en', { minimumFractionDigits: 2 });
+  const list = data.transactions.filter((x) => (!filter?.source || x.source === filter.source) &&
+    (!filter?.category || (x.category === filter.category && x.direction === 'out')) &&
+    (!q || `${nameOf(x)} ${x.note} ${t(x.category)} ${x.ref ?? ''} ${plain(x.amount)} ${x.amount / 100}`.toLowerCase().includes(q)));
   $('no-rows').hidden = list.length > 0;
-  const days = Map.groupBy(list, (t) => t.at.slice(0, 10));
-  $('rows').replaceChildren(...[...days].flatMap(([day, items]) => {
-    const spent = items.reduce((a, t) => a + (t.direction === 'out' && !t.excluded ? t.amount + t.fee : 0), 0);
-    const label = day === today() ? 'Today' : date(day, { weekday: 'long', day: 'numeric', month: 'long' });
-    return [el('div', { className: 'day' }, el('span', { textContent: label }), el('span', { textContent: spent ? `ETB ${money(spent)}` : '' })),
-      el('div', { className: 'card rows' }, ...items.map((t) => row(t, false)))];
+  $('rows').replaceChildren(...[...Map.groupBy(list, (x) => x.at.slice(0, 10))].flatMap(([day, items]) => {
+    const spent = items.reduce((a, x) => a + (x.direction === 'out' && !x.excluded ? x.amount + x.fee : 0), 0);
+    return [el('div', { className: 'day' }, el('span', { textContent: day === today() ? t('today') : withWeekday(day) }), el('span', { textContent: spent ? exactBirr(spent) : '' })),
+      el('div', { className: 'card rows' }, ...items.map((x) => row(x, false)))];
   }));
 }
 
 // ---- Charts
 
-function scale(max) {
+function frame(id, label, max, H) {
   const pow = 10 ** Math.floor(Math.log10(max / 2));
   const step = [1, 2, 5, 10].map((k) => k * pow).find((s) => max / s <= 4) ?? 10 * pow;
-  return { step, top: Math.ceil(max / step) * step };
-}
-
-function frame(id, label, max, H = 200) {
-  const { step, top } = scale(max);
-  const W = $(id).clientWidth, L = 42, B = 24, T = 10;
+  const top = Math.ceil(max / step) * step;
+  const W = $(id).clientWidth, L = 42, B = 24, T = 16;
   const y = (v) => T + (H - B - T) * (1 - v / top);
   const root = svg('svg', { width: W, height: H, role: 'group', 'aria-label': label });
   for (let v = 0; v <= top + step / 2; v += step) {
     root.append(svg('line', { x1: L, x2: W, y1: y(v), y2: y(v), class: v ? 'grid' : 'axis' }),
-      svg('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, top >= 10000 && v ? short(v).replace(/^(\d+)$/, (n) => `${n / 1000}K`) : v.toLocaleString('en')));
+      svg('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, top >= 10000 && v ? (settings.hidden ? '••' : `${v / 1000}K`) : short(v)));
   }
   $(id).replaceChildren(root);
   return { root, W, H, L, B, T, y };
@@ -231,65 +327,66 @@ function showTip(text, x, top) {
 function drawTrends() {
   drawPace();
   drawMonths();
-  const none = () => [el('p', { textContent: 'No spending this month.' })];
-  $('cats').replaceChildren(...(data.byCategory.length ? categoryBars(data.byCategory) : none()));
-  $('parties').replaceChildren(...(data.parties.length ? data.parties.slice(0, 6).map((p) => el('div', { className: 'row' }, badge('people'),
-    el('span', { className: 'name', textContent: p.name }), el('span', { className: 'amount', textContent: money(p.amount) }),
-    el('small', { textContent: p.count === 1 ? '1 payment' : `${p.count} payments` }))) : none()));
+  const none = () => [el('p', { textContent: t('noSpending') })];
+  const max = data.byCategory[0]?.amount;
+  $('cats').replaceChildren(...(max ? data.byCategory.map((c) => categoryRow(c, max)) : none()));
+  $('parties').replaceChildren(...(data.parties.length ? data.parties.slice(0, 6).map((p) => el('div', { className: 'row c-move' }, badge('people'),
+    el('span', { className: 'name', textContent: nameOf({ party: p.name }) }), el('span', { className: 'amount', textContent: exact(p.amount) }),
+    el('small', { textContent: t('payments', { count: p.count }) }))) : none()));
 }
 
 // Running total by day, this month against the one before.
 function drawPace() {
   const { month: m, previous, budgets } = data;
-  const run = (byDay, key, last) => {
-    let sum = 0;
-    return Array.from({ length: last }, (_, i) => (sum += byDay[dayKey(key, i + 1)] ?? 0) / 100);
+  const run = (byDay, last) => {
+    let total = 0;
+    return Array.from({ length: last }, (_, i) => (total += sum(byDay[i + 1])) / 100);
   };
-  const now = run(data.byDay, m, today().startsWith(m) ? +today().slice(8) : daysIn(m));
-  const then = previous.exists ? run(previous.byDay, previous.month, daysIn(previous.month)) : [];
+  const now = run(data.byDay, daysLeft() ? cal().dayOf(today()) : cal().daysIn(m));
+  const then = previous.exists ? run(previous.byDay, cal().daysIn(previous.month)) : [];
   const limit = budgets.total ? budgets.total / 100 : 0;
-  const count = Math.max(daysIn(m), then.length);
-  const f = frame('pace', 'Running total by day', Math.max(now.at(-1), then.at(-1) ?? 0, limit, 100));
+  const count = Math.max(cal().daysIn(m), then.length);
+  const f = frame('pace', t('pace'), Math.max(now.at(-1), then.at(-1) ?? 0, limit, 100), 210);
   const x = (d) => f.L + 6 + ((f.W - f.L - 12) * (d - 1)) / (count - 1);
   const path = (list) => list.map((v, i) => `${i ? 'L' : 'M'}${x(i + 1).toFixed(1)},${f.y(v).toFixed(1)}`).join('');
   for (const d of [1, 10, 20, 30].filter((n) => n <= count)) f.root.append(svg('text', { x: x(d), y: f.H - 5, 'text-anchor': 'middle' }, String(d)));
   if (then.length) f.root.append(svg('path', { class: 'then', d: path(then) }));
   if (limit) f.root.append(svg('line', { class: 'limit', x1: f.L, x2: f.W, y1: f.y(limit), y2: f.y(limit) }));
-  f.root.append(svg('path', { class: 'area', d: `${path(now)}L${x(now.length)},${f.y(0)}L${x(1)},${f.y(0)}Z` }), svg('path', { class: 'now', d: path(now) }));
-  const dot = svg('circle', { class: 'dot', r: 5, cx: x(now.length), cy: f.y(now.at(-1)) });
+  f.root.append(svg('path', { class: 'area', d: `${path(now)}L${x(now.length)},${f.y(0)}L${x(1)},${f.y(0)}Z` }),
+    svg('path', { class: 'now', pathLength: 100, d: path(now) }));
   const cross = svg('line', { class: 'axis', y1: f.T, y2: f.H - f.B, visibility: 'hidden' });
   const hit = svg('rect', { class: 'hit', x: f.L, y: 0, width: f.W - f.L, height: f.H });
-  f.root.append(cross, dot, hit);
+  f.root.append(cross, svg('circle', { class: 'dot', r: 5.5, cx: x(now.length), cy: f.y(now.at(-1)) }), hit);
   const scrub = (e) => {
     const box = f.root.getBoundingClientRect();
     const d = Math.max(1, Math.min(count, Math.round(((e.clientX - box.x - f.L - 6) / (f.W - f.L - 12)) * (count - 1)) + 1));
     cross.setAttribute('x1', x(d)); cross.setAttribute('x2', x(d)); cross.setAttribute('visibility', 'visible');
-    const lines = [`Day ${d}`];
-    if (now[d - 1] !== undefined) lines.push(`${monthName(m)}: ETB ${Math.round(now[d - 1]).toLocaleString('en')}`);
-    if (then[d - 1] !== undefined) lines.push(`${monthName(previous.month)}: ETB ${Math.round(then[d - 1]).toLocaleString('en')}`);
+    const lines = [t('day', { day: d })];
+    if (now[d - 1] !== undefined) lines.push(`${nameOfMonth(m)}: ${birr(now[d - 1] * 100)}`);
+    if (then[d - 1] !== undefined) lines.push(`${nameOfMonth(previous.month)}: ${birr(then[d - 1] * 100)}`);
     showTip(lines.join('\n'), box.x + x(d), box.y + f.T);
   };
   hit.addEventListener('pointerdown', scrub);
   hit.addEventListener('pointermove', scrub);
   hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); $('tip').hidden = true; });
   const key = (cls, text) => el('span', {}, el('i', { className: cls }), text);
-  $('pace-legend').replaceChildren(key('now', `${monthName(m)}, ETB ${round(data.totals.spent)}`),
-    ...(then.length ? [key('', `${monthName(previous.month)}, ETB ${Math.round(then.at(-1)).toLocaleString('en')}`)] : []),
-    ...(limit ? [el('span', { textContent: `Dashed: budget, ETB ${round(budgets.total)}` })] : []));
+  $('pace-legend').replaceChildren(key('now', `${nameOfMonth(m)}, ${birr(data.totals.spent)}`),
+    ...(then.length ? [key('', `${nameOfMonth(previous.month)}, ${birr(then.at(-1) * 100)}`)] : []),
+    ...(limit ? [el('span', { textContent: t('dashed') })] : []));
 }
 
 function drawMonths() {
-  const f = frame('months', 'Spent each month', Math.max(...data.trend.map((t) => t.spent), 10000) / 100, 180);
+  const f = frame('months', t('eachMonth'), Math.max(...data.trend.map((m) => m.spent), 10000) / 100, 190);
   const slot = (f.W - f.L) / Math.max(data.trend.length, 4), w = 24;
-  data.trend.forEach((t, i) => {
-    const x = f.L + i * slot + (slot - w) / 2, y0 = f.y(0), y1 = f.y(t.spent / 100), r = Math.min(4, y0 - y1);
-    const current = t.month === data.month;
-    const g = svg('g', { tabindex: 0, role: 'button', class: current ? '' : 'dim', 'aria-label': `${monthName(t.month)}: ETB ${money(t.spent)}` },
+  data.trend.forEach((m, i) => {
+    const x = f.L + i * slot + (slot - w) / 2, y0 = f.y(0), y1 = f.y(m.spent / 100), r = Math.min(6, y0 - y1);
+    const current = m.month === data.month;
+    const g = svg('g', { tabindex: 0, role: 'button', class: current ? '' : 'dim', style: `--i:${i}`, 'aria-label': `${nameOfMonth(m.month)}: ${birr(m.spent)}` },
       svg('rect', { class: 'hit', x: f.L + i * slot + 1, y: 0, width: slot - 2, height: f.H, rx: 6 }),
       svg('path', { class: 'bar', d: `M${x},${y0}V${y1 + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y0}Z` }),
-      svg('text', { x: x + w / 2, y: f.H - 5, 'text-anchor': 'middle', class: current ? 'strong' : '' }, monthName(t.month, { month: 'short' })),
-      svg('text', { x: x + w / 2, y: y1 - 6, 'text-anchor': 'middle', class: current ? 'strong' : '' }, short(Math.round(t.spent / 100))));
-    g.onclick = () => { month = t.month; render(); };
+      svg('text', { x: x + w / 2, y: f.H - 5, 'text-anchor': 'middle', class: current ? 'strong' : '' }, nameOfMonth(m.month).slice(0, 3)),
+      svg('text', { x: x + w / 2, y: y1 - 6, 'text-anchor': 'middle', class: current ? 'strong' : '' }, short(Math.round(m.spent / 100))));
+    g.onclick = () => { month = m.month; render(true); };
     g.onkeydown = (e) => { if (e.key === 'Enter') g.onclick(); };
     f.root.append(g);
   });
@@ -297,74 +394,89 @@ function drawMonths() {
 
 // ---- Budget
 
-function progress(spent, limit) {
-  const bar = el('i');
-  bar.style.width = `${Math.min(100, (spent / limit) * 100)}%`;
-  return el('div', { className: `track ${spent > limit ? 'over' : ''}` }, bar);
+// Half a basket: stitches fill from the left as the budget is used.
+function gauge(spent, limit) {
+  const root = svg('svg', { viewBox: '-170 -165 340 170', 'aria-hidden': 'true' });
+  const COLUMNS = 31, on = Math.round(Math.min(1, spent / limit) * COLUMNS);
+  const point = (r, a) => `${(-r * Math.cos(a)).toFixed(1)},${(-r * Math.sin(a)).toFixed(1)}`;
+  const step = Math.PI / (COLUMNS - 1);
+  for (let i = 0; i < COLUMNS; i++) {
+    let d = '';
+    for (const r of [122, 135, 148]) d += `M${point(r, i * step)}L${point(r + 6, (i + 0.46) * step)}L${point(r + 12, i * step)}L${point(r + 6, (i - 0.46) * step)}Z`;
+    root.append(svg('path', { d, class: i < on ? 'on' : '', style: `--i:${i}` }));
+  }
+  return el('div', { className: `gauge ${spent > limit ? 'over' : ''}` }, root, el('div', {},
+    el('span', { textContent: t('spent') }), el('b', { textContent: round(spent) }), el('span', { textContent: t('ofLimit', { spent: '', limit: birr(limit) }).trim() })));
 }
-const remaining = (spent, limit) => (spent > limit ? `ETB ${round(spent - limit)} over` : `ETB ${round(limit - spent)} left`);
 
 function drawBudget() {
   const { budgets, totals } = data;
   const spentOn = Object.fromEntries(data.byCategory.map((c) => [c.name, c.amount]));
-  const left = daysLeft();
-  $('budget-total').replaceChildren(...(budgets.total ? [
-    el('div', { className: 'big' }, `ETB ${round(totals.spent)} `, el('small', { textContent: `of ${round(budgets.total)}` })),
-    progress(totals.spent, budgets.total),
-    el('p', { textContent: remaining(totals.spent, budgets.total) + (left && budgets.total > totals.spent ? `, about ${round((budgets.total - totals.spent) / left)} a day for ${left === 1 ? 'today' : `${left} days`}` : '') }),
-    el('button', { textContent: 'Change budget', onclick: () => editLimit('total') }),
+  $('budget-total').replaceChildren(el('h2', { textContent: t('monthlyBudget') }), ...(budgets.total ? [
+    gauge(totals.spent, budgets.total),
+    el('p', { textContent: budgetText() }),
+    el('button', { textContent: t('changeBudget'), onclick: () => editLimit('total') }),
   ] : [
-    el('p', { textContent: 'Set how much you want to spend in a month, and the app shows what you can still spend each day.' }),
-    el('button', { className: 'primary', textContent: 'Set a monthly budget', onclick: () => editLimit('total') }),
+    el('p', { textContent: t('budgetHint') }),
+    el('button', { className: 'primary', textContent: t('setBudget'), onclick: () => editLimit('total') }),
   ]));
   const order = [...SPENDING].sort((a, b) => !!budgets[b] - !!budgets[a] || (spentOn[b] ?? 0) - (spentOn[a] ?? 0));
   $('budget-cats').replaceChildren(...order.map((c) => {
     const spent = spentOn[c] ?? 0, limit = budgets[c];
-    return el('button', { className: 'cat', onclick: () => editLimit(c) }, badge(ICON[c]), el('span', { textContent: c }),
-      el('span', { className: 'value', textContent: limit ? `${round(spent)} of ${round(limit)}` : round(spent) }),
-      ...(limit ? [progress(spent, limit), el('span', { className: `sub ${spent > limit ? 'over' : ''}`, textContent: remaining(spent, limit) })]
-        : [el('span', { className: 'sub', textContent: 'No limit' })]));
+    const kids = [badge(ICON[c]), el('span', { textContent: t(c) }),
+      el('span', { className: 'value', textContent: limit ? t('ofLimit', { spent: round(spent), limit: round(limit) }) : round(spent) })];
+    if (limit) {
+      const bar = el('i');
+      bar.style.width = `${Math.min(100, (spent / limit) * 100)}%`;
+      kids.push(el('div', { className: 'track' }, bar), el('span', {
+        className: `sub ${spent > limit ? 'over' : ''}`, textContent: t(spent > limit ? 'over' : 'left', { amount: birr(Math.abs(limit - spent)) }),
+      }));
+    } else kids.push(el('span', { className: 'sub', textContent: t('noLimit') }));
+    return el('button', { className: `cat c-${ICON[c]}`, onclick: () => editLimit(c) }, ...kids);
   }));
 }
 
 function editLimit(name) {
   limiting = name;
   const { previous, budgets } = data;
-  $('limit-title').textContent = name === 'total' ? 'Monthly budget' : `${name} limit`;
-  const last = Object.values(previous.byDay).reduce((a, v) => a + v, 0);
-  $('limit-hint').textContent = name === 'total' && last ? `You spent ETB ${round(last)} in ${monthName(previous.month)}.` : 'This repeats every month.';
+  const last = Object.values(previous.byDay).reduce((a, amounts) => a + sum(amounts), 0);
+  $('limit-title').textContent = name === 'total' ? t('monthlyBudget') : t('limitFor', { category: t(name) });
+  $('limit-hint').textContent = name === 'total' && last ? t('youSpent', { amount: birr(last), month: nameOfMonth(previous.month) }) : t('repeats');
   $('l-amount').value = budgets[name] ? String(budgets[name] / 100) : '';
-  $('l-remove').textContent = budgets[name] ? 'Remove' : 'Cancel';
+  $('l-remove').textContent = t(budgets[name] ? 'remove' : 'cancel');
   $('l-error').hidden = true;
   $('limit').showModal();
 }
 $('l-save').onclick = () => {
   const amount = cents($('l-amount').value);
-  if (!amount) { $('l-error').textContent = 'Enter an amount, such as 5000.'; $('l-error').hidden = false; return; }
+  if (!amount) { $('l-error').textContent = t('badLimit'); $('l-error').hidden = false; return; }
   store.setBudget(limiting, amount);
   $('limit').close();
-  save();
+  phone.saveState(store.serialize());
+  render(true);
 };
 $('l-remove').onclick = () => { store.setBudget(limiting, 0); $('limit').close(); save(); };
 
 // ---- Editing a transaction
 
-function edit(t) {
-  editing = t;
-  const out = t.direction === 'out';
-  $('edit-title').textContent = nameOf(t);
-  $('edit-info').textContent = `ETB ${money(t.amount)}${t.fee ? ` plus ${money(t.fee)} in fees` : ''}, ${date(t.at, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+const categoryOptions = (current) => SPENDING.map((c) => el('option', { value: c, textContent: t(c), selected: c === current }));
+
+function edit(x) {
+  editing = x;
+  const out = x.direction === 'out';
+  $('edit-title').textContent = nameOf(x);
+  $('edit-info').textContent = `${exactBirr(x.amount)}${x.fee ? ` ${t('plusFees', { amount: exact(x.fee) })}` : ''}, ${fullDate(x.at)}`;
   $('category-field').hidden = !out;
-  $('category').replaceChildren(...SPENDING.map((c) => el('option', { textContent: c, selected: c === t.category })));
-  $('party-field').hidden = !out || !t.party;
+  $('category').replaceChildren(...categoryOptions(x.category));
+  $('party-field').hidden = !out || !x.party;
   $('apply').checked = false;
-  $('apply-text').textContent = `Use this category for every payment to ${t.party}`;
-  $('note').value = t.note;
-  $('counted').checked = !t.excluded;
-  $('edit-original').hidden = t.manual;
+  $('apply-text').textContent = t('applyTo', { name: nameOf(x) });
+  $('note').value = x.note;
+  $('counted').checked = !x.excluded;
+  $('edit-original').hidden = x.manual || settings.hidden; // the message shows amounts
   $('edit-original').open = false;
-  $('edit-body').textContent = t.body;
-  $('delete').hidden = !t.manual;
+  $('edit-body').textContent = x.body;
+  $('delete').hidden = !x.manual;
   $('edit').showModal();
 }
 $('save').onclick = () => {
@@ -378,24 +490,30 @@ $('save').onclick = () => {
   $('edit').close();
   save();
 };
-$('delete').onclick = () => { store.remove(editing.id); $('edit').close(); save(); toast('Entry deleted'); };
+$('delete').onclick = () => { store.remove(editing.id); $('edit').close(); save(); toast(t('deleted')); };
 
 // ---- Adding cash
 
 function setManual(isIn) {
   manualIn = isIn;
-  $('m-out').setAttribute('aria-pressed', !isIn);
-  $('m-in').setAttribute('aria-pressed', isIn);
+  $('m-out').ariaPressed = String(!isIn);
+  $('m-in').ariaPressed = String(isIn);
   $('m-category-field').hidden = isIn;
-  $('m-party-label').textContent = isIn ? 'Who from' : 'What for';
+  $('m-party-label').textContent = t(isIn ? 'whoFrom' : 'whatFor');
 }
 $('m-out').onclick = () => setManual(false);
 $('m-in').onclick = () => setManual(true);
+// The phone's date picker is Gregorian, so say which Ethiopian day was picked.
+$('m-date').oninput = () => {
+  const day = $('m-date').value;
+  $('m-date-note').textContent = settings.calendar === 'ethiopian' && day ? `(${fullDate(day)})` : '';
+};
 $('add').onclick = () => {
   setManual(false);
   $('m-amount').value = $('m-party').value = '';
-  $('m-category').replaceChildren(...SPENDING.map((c) => el('option', { textContent: c })));
+  $('m-category').replaceChildren(...categoryOptions('Food & drink'));
   $('m-date').value = $('m-date').max = today();
+  $('m-date').oninput();
   $('m-error').hidden = true;
   $('manual').showModal();
 };
@@ -407,30 +525,39 @@ $('m-save').onclick = () => {
     category: manualIn ? 'Income' : $('m-category').value, date: day,
   });
   if (!id) {
-    $('m-error').textContent = amount ? "Choose a date that isn't in the future." : 'Enter an amount, such as 150.';
+    $('m-error').textContent = t(amount ? 'badDate' : 'badAmount');
     $('m-error').hidden = false;
     return;
   }
   $('manual').close();
-  month = day.slice(0, 7);
-  save();
-  toast('Added');
+  month = cal().monthOf(day);
+  phone.saveState(store.serialize());
+  render(true);
+  toast(t('added'));
 };
 
 // ---- Everything else
 
-for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => { filter = null; $('search').value = ''; go(b.dataset.go); };
-for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
-for (const d of document.querySelectorAll('dialog')) d.onclick = (e) => { if (e.target === d && e.clientY < d.getBoundingClientRect().top) d.close(); };
+for (const b of all('[data-go]')) b.onclick = () => { filter = null; $('search').value = ''; go(b.dataset.go); };
+for (const b of all('[data-close]')) b.onclick = () => b.closest('dialog').close();
+for (const d of all('dialog')) d.onclick = (e) => { if (e.target === d && e.clientY < d.getBoundingClientRect().top) d.close(); };
 $('allow').onclick = () => phone.requestPermission();
 $('settings').onclick = () => phone.openSettings();
-$('hero-set').onclick = () => editLimit('total');
+$('hide').onclick = () => { settings.hidden = !settings.hidden; save(); };
 $('open-more').onclick = () => $('more').showModal();
 $('export').onclick = () => { $('more').close(); phone.exportFile(`expenses-${today()}.csv`, store.csv()); };
-$('prev').onclick = () => { month = shiftMonth(data.month, -1); render(); };
-$('next').onclick = () => { month = shiftMonth(data.month, 1); render(); };
-$('search').oninput = drawActivity;
+$('prev').onclick = () => { month = cal().shift(data.month, -1); render(true); };
+$('next').onclick = () => { month = cal().shift(data.month, 1); render(true); };
+$('search').oninput = () => render();
 addEventListener('scroll', () => { $('tip').hidden = true; }, { passive: true });
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width && data) { width = innerWidth; render(); } });
+
+fillWords();
+if (!phone.hasPermission()) {
+  // A made-up pattern, only to show what the basket looks like.
+  const colors = ['people', 'bills', 'other', 'food', 'bills', 'health', 'other', 'people', 'transport', 'other', 'airtime', 'bills', 'cash'];
+  document.body.classList.add('animate');
+  drawBasket($('welcome-art'), { runs: Array.from({ length: 54 }, (_, i) => ({ color: `var(--c-${colors[i % colors.length]})`, amount: 6 })), full: 324 });
+}
 refresh();

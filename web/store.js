@@ -1,31 +1,27 @@
 // Holds the messages plus the user's edits. Everything derived is recomputed from
 // the original text, so parser improvements also apply to older messages.
+import { CALENDARS } from './calendar.js';
 import { CATEGORIES, parseMessage } from './parser.js';
 
 const SOURCES = { telebirr: 'Telebirr', cbe: 'CBE', cash: 'Cash' };
 const PAIR_WINDOW_MS = 10 * 60e3;
 const ms = (iso) => Date.parse(iso + 'Z');
 
-export const shiftMonth = (month, by) => {
-  const [y, m] = month.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
-};
-
-function summarize(transactions) {
+function summarize(transactions, cal) {
   const totals = { spent: 0, received: 0, fees: 0 };
   const byCategory = {};
-  const byDay = {};
+  const byDay = {}; // day of the month: { category: cents }
   for (const t of transactions) {
     if (t.direction === 'in') { if (!t.excluded) totals.received += t.amount; continue; }
     // The fee for moving your own money is still spent.
     const cost = !t.excluded ? t.amount + t.fee : t.ownTransfer ? t.fee : 0;
     if (!cost) continue;
     const category = t.excluded ? 'Other' : t.category;
-    const day = t.at.slice(0, 10);
+    const day = (byDay[cal.dayOf(t.at)] ??= {});
     totals.spent += cost;
     totals.fees += t.fee;
     byCategory[category] = (byCategory[category] ?? 0) + cost;
-    byDay[day] = (byDay[day] ?? 0) + cost;
+    day[category] = (day[category] ?? 0) + cost;
   }
   return {
     totals, byDay,
@@ -33,11 +29,14 @@ function summarize(transactions) {
   };
 }
 
+export const sum = (amounts) => Object.values(amounts ?? {}).reduce((a, v) => a + v, 0);
+
 export class Store {
   constructor(saved) {
     const state = saved ? JSON.parse(saved) : {};
     this.rules = state.rules ?? {}; // category for every payment to a name
     this.budgets = state.budgets ?? {}; // cents per month, by category or 'total'
+    this.settings = state.settings ?? {};
     this.items = new Map();
     this.refs = new Set();
     for (const m of state.messages ?? []) this.#insert(m);
@@ -46,7 +45,7 @@ export class Store {
 
   serialize() {
     const messages = [...this.items.values()].map(({ parsed, pair, ...message }) => message);
-    return JSON.stringify({ version: 2, rules: this.rules, budgets: this.budgets, messages });
+    return JSON.stringify({ version: 3, rules: this.rules, budgets: this.budgets, settings: this.settings, messages });
   }
 
   #insert(message) {
@@ -128,16 +127,16 @@ export class Store {
   }
 
   // `today` (YYYY-MM-DD) lets a month in progress be compared over the same days.
-  month(month, today = '') {
+  month(month, today = '', cal = CALENDARS.gregorian) {
     const all = this.#views();
-    const months = [...new Set(all.map((t) => t.at.slice(0, 7)))].sort().reverse();
+    const months = [...new Set(all.map((t) => cal.monthOf(t.at)))].sort().reverse();
     month ??= months[0] ?? null;
-    const inMonth = (m) => (m ? all.filter((t) => t.at.startsWith(m)) : []);
+    const inMonth = (m) => (m ? all.filter((t) => cal.monthOf(t.at) === m) : []);
     const transactions = inMonth(month);
 
-    const previousMonth = month && shiftMonth(month, -1);
-    const previous = summarize(inMonth(previousMonth));
-    const lastDay = month && today.startsWith(month) ? today.slice(8) : '31';
+    const previousMonth = month && cal.before(month);
+    const previous = summarize(inMonth(previousMonth), cal);
+    const lastDay = month && today && cal.monthOf(today) === month ? cal.dayOf(today) : 31;
 
     // The newest message with a balance, for each account.
     const accounts = new Map();
@@ -157,19 +156,19 @@ export class Store {
 
     const trend = [];
     for (let i = 5; month && i >= 0; i--) {
-      const m = shiftMonth(month, -i);
-      if (m >= months.at(-1)) trend.push({ month: m, spent: summarize(inMonth(m)).totals.spent });
+      const m = cal.shift(month, -i);
+      if (m >= months.at(-1)) trend.push({ month: m, spent: summarize(inMonth(m), cal).totals.spent });
     }
 
     return {
       month, months, transactions, trend,
-      ...summarize(transactions),
+      ...summarize(transactions, cal),
       budgets: { ...this.budgets },
       previous: {
         month: previousMonth,
         exists: months.includes(previousMonth),
         byDay: previous.byDay,
-        toDate: Object.entries(previous.byDay).reduce((sum, [day, v]) => sum + (day.slice(8) <= lastDay ? v : 0), 0),
+        toDate: Object.entries(previous.byDay).reduce((a, [day, v]) => a + (day <= lastDay ? sum(v) : 0), 0),
       },
       accounts: [...accounts.values()].sort((a, b) => b.source.localeCompare(a.source)),
       parties: [...parties.values()].sort((a, b) => b.amount - a.amount),

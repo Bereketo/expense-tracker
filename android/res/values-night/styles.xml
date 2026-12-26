@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page">#0b1210</color>
+    <color name="page">#08110e</color>
+    <color name="brand">#0a3329</color>
     <bool name="light">false</bool>
 </resources>

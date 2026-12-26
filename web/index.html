@@ -8,145 +8,126 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<section id="welcome" class="intro" hidden>
-  <div class="intro-art"><svg class="tilet" aria-hidden="true"><use href="#tilet"/></svg></div>
-  <h1>Know where your birr goes</h1>
-  <p>Your Telebirr and CBE messages already record what you spend. This app adds them up for you.</p>
-  <ul>
-    <li>It reads messages from 127 and CBE, and no others.</li>
-    <li>It has no internet access, so nothing leaves your phone.</li>
-  </ul>
-  <button id="allow" class="primary">Allow message access</button>
-  <div id="denied" hidden>
-    <p>Android hasn't allowed access. Open the app's settings, tap Permissions, then SMS, then Allow. If SMS can't be changed, tap the three dots at the top of the app's settings and choose "Allow restricted settings" first.</p>
-    <button id="settings">Open app settings</button>
-  </div>
+<!-- Words come from text.js: data-t fills the text, data-label the accessible name, data-hint the placeholder. -->
+<section id="welcome" class="deep" hidden>
+  <div class="seg small" data-setting="language"></div>
+  <div id="welcome-art" aria-hidden="true"></div>
+  <h1 data-t="title"></h1>
+  <p data-t="intro"></p>
+  <ul><li data-t="promiseRead"></li><li data-t="promiseOffline"></li></ul>
+  <button id="allow" class="gold" data-t="allow"></button>
+  <div id="denied" hidden><p data-t="denied"></p><button id="settings" data-t="openSettings"></button></div>
 </section>
 
 <div id="app" hidden>
-  <header>
-    <button id="prev" class="icon" aria-label="Previous month"><svg><use href="#i-left"/></svg></button>
+  <header class="deep">
+    <button id="prev" class="icon" data-label="prevMonth"><svg><use href="#i-left"/></svg></button>
     <h1 id="month" aria-live="polite"></h1>
-    <button id="next" class="icon" aria-label="Next month"><svg><use href="#i-right"/></svg></button>
-    <button id="open-more" class="icon" aria-label="More options"><svg><use href="#i-more"/></svg></button>
+    <button id="next" class="icon" data-label="nextMonth"><svg><use href="#i-right"/></svg></button>
+    <button id="hide" class="icon"><svg><use href="#i-eye"/></svg></button>
+    <button id="open-more" class="icon" data-label="moreOptions"><svg><use href="#i-gear"/></svg></button>
   </header>
 
   <main id="home">
-    <section class="hero">
-      <span>Spent</span>
-      <b id="spent"></b>
-      <p id="compare"></p>
-      <div id="hero-budget">
-        <div class="track"><i id="hero-bar"></i></div>
-        <p id="hero-left"></p>
+    <section class="hero deep">
+      <div class="basket">
+        <div id="basket"></div>
+        <div id="centre"><span id="centre-label"></span><b id="spent"></b><small id="centre-note"></small></div>
       </div>
-      <button id="hero-set">Set a monthly budget</button>
-      <dl><div><dt>Received</dt><dd id="received"></dd></div><div><dt>Fees paid</dt><dd id="fees"></dd></div></dl>
-      <svg class="tilet" aria-hidden="true"><use href="#tilet"/></svg>
+      <p id="basket-key"></p>
+      <p id="compare"></p>
+      <button id="hero-budget"></button>
+      <dl><div><dt data-t="received"></dt><dd id="received"></dd></div><div><dt data-t="fees"></dt><dd id="fees"></dd></div></dl>
+      <svg class="tilet" aria-hidden="true"><rect width="100%" height="22" fill="url(#tilet)"/></svg>
     </section>
-    <section id="accounts" class="accounts" aria-label="Balances"></section>
-    <section id="empty" class="card" hidden>
-      <h2>No payments yet</h2>
-      <p>There are no payment messages from 127 or CBE on this phone. New ones appear when you open the app, and you can add cash spending with the plus button.</p>
+    <section id="accounts"></section>
+    <section id="empty" class="card" hidden><h2 data-t="noPayments"></h2><p data-t="noPaymentsHint"></p></section>
+    <section class="card" id="home-cats-card">
+      <div class="head"><h2 data-t="whereItWent"></h2><button class="link" data-go="trends" data-t="seeTrends"></button></div>
+      <div id="share" class="share"></div><div id="home-cats"></div>
     </section>
-    <section class="card" id="home-cats-card"><div class="head"><h2>Where it went</h2><button class="link" data-go="trends">See trends</button></div><div id="home-cats"></div></section>
-    <section class="card" id="recent-card"><div class="head"><h2>Latest</h2><button class="link" data-go="activity">See all</button></div><div id="recent" class="rows"></div></section>
+    <section class="card" id="recent-card">
+      <div class="head"><h2 data-t="latest"></h2><button class="link" data-go="activity" data-t="seeAll"></button></div>
+      <div id="recent" class="rows"></div>
+    </section>
     <details id="review" class="card" hidden>
-      <summary><h2 id="review-title"></h2></summary>
-      <p>These mention an amount but aren't counted. Dismiss any that aren't payments.</p>
-      <ul id="review-list"></ul>
+      <summary><h2 id="review-title"></h2></summary><p data-t="unreadHint"></p><ul id="review-list"></ul>
     </details>
   </main>
 
   <main id="activity" hidden>
-    <input id="search" type="search" placeholder="Search names, notes, amounts" aria-label="Search transactions">
-    <div id="chips" class="chips" role="group" aria-label="Filter"></div>
+    <input id="search" type="search" data-label="search" data-hint="search">
+    <div id="chips" class="chips" role="group" data-label="filter"></div>
     <div id="rows"></div>
-    <p id="no-rows" class="none" hidden>Nothing matches. Try another search or filter.</p>
+    <p id="no-rows" class="none" data-t="noMatch" hidden></p>
   </main>
 
   <main id="trends" hidden>
-    <section class="card">
-      <h2>Spending through the month</h2>
-      <div id="pace-legend" class="legend"></div>
-      <div id="pace" class="chart"></div>
-    </section>
-    <section class="card"><h2>Spent each month (ETB)</h2><div id="months" class="chart"></div></section>
-    <section class="card"><h2>By category (ETB)</h2><div id="cats"></div></section>
-    <section class="card"><h2>Who you paid most (ETB)</h2><div id="parties" class="rows"></div></section>
+    <section class="card"><h2 data-t="pace"></h2><div id="pace-legend" class="legend"></div><div id="pace" class="chart"></div></section>
+    <section class="card"><h2 data-t="eachMonth"></h2><div id="months" class="chart"></div></section>
+    <section class="card"><h2 data-t="byCategory"></h2><div id="cats"></div></section>
+    <section class="card"><h2 data-t="topPaid"></h2><div id="parties" class="rows"></div></section>
   </main>
 
   <main id="budget" hidden>
-    <section class="card">
-      <h2>Monthly budget</h2>
-      <div id="budget-total"></div>
-    </section>
-    <section class="card">
-      <h2>By category</h2>
-      <p>Tap a category to set a limit. Limits repeat every month.</p>
-      <div id="budget-cats"></div>
-    </section>
+    <section class="card" id="budget-total"></section>
+    <section class="card"><h2 data-t="byCategory"></h2><p data-t="limitsHint"></p><div id="budget-cats"></div></section>
   </main>
 
-  <button id="add" aria-label="Add cash spending or income"><svg><use href="#i-plus"/></svg></button>
-  <nav id="tabs" aria-label="Screens">
-    <button data-go="home"><svg><use href="#i-home"/></svg>Home</button>
-    <button data-go="activity"><svg><use href="#i-list"/></svg>Activity</button>
-    <button data-go="trends"><svg><use href="#i-trend"/></svg>Trends</button>
-    <button data-go="budget"><svg><use href="#i-target"/></svg>Budget</button>
+  <nav id="tabs">
+    <button data-go="home"><svg><use href="#i-home"/></svg><span data-t="home"></span></button>
+    <button data-go="activity"><svg><use href="#i-list"/></svg><span data-t="activity"></span></button>
+    <button id="add" data-label="addCash"><svg><use href="#i-plus"/></svg></button>
+    <button data-go="trends"><svg><use href="#i-trend"/></svg><span data-t="trends"></span></button>
+    <button data-go="budget"><svg><use href="#i-target"/></svg><span data-t="budget"></span></button>
   </nav>
 </div>
 <div id="tip" role="tooltip" hidden></div>
 <div id="toast" role="status" hidden></div>
 
 <dialog id="edit" aria-labelledby="edit-title">
-  <h2 id="edit-title"></h2>
-  <p id="edit-info"></p>
-  <label id="category-field">Category <select id="category"></select></label>
-  <label id="party-field" class="check"><input id="apply" type="checkbox"> <span id="apply-text"></span></label>
-  <label>Note <input id="note" maxlength="200" placeholder="What was this for?"></label>
-  <label class="check"><input id="counted" type="checkbox"> <span>Count this in my totals</span></label>
-  <details id="edit-original"><summary>Original message</summary><p id="edit-body"></p></details>
-  <button id="delete" class="danger" hidden>Delete this entry</button>
-  <div class="actions"><button data-close>Cancel</button><button id="save" class="primary">Save</button></div>
+  <h2 id="edit-title"></h2><p id="edit-info"></p>
+  <label id="category-field"><span data-t="category"></span><select id="category"></select></label>
+  <label id="party-field" class="check"><input id="apply" type="checkbox"><span id="apply-text"></span></label>
+  <label><span data-t="note"></span><input id="note" maxlength="200" data-hint="noteHint"></label>
+  <label class="check"><input id="counted" type="checkbox"><span data-t="counted"></span></label>
+  <details id="edit-original"><summary data-t="original"></summary><p id="edit-body"></p></details>
+  <button id="delete" class="danger" data-t="deleteEntry" hidden></button>
+  <div class="actions"><button data-close data-t="cancel"></button><button id="save" class="primary" data-t="save"></button></div>
 </dialog>
 
 <dialog id="manual" aria-labelledby="manual-title">
-  <h2 id="manual-title">Add cash</h2>
-  <p>For money that didn't go through Telebirr or CBE.</p>
-  <div class="switch" role="group" aria-label="Type"><button id="m-out" aria-pressed="true">Spent</button><button id="m-in" aria-pressed="false">Received</button></div>
-  <label>Amount (ETB) <input id="m-amount" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
-  <label><span id="m-party-label">What for</span> <input id="m-party" maxlength="80" autocomplete="off"></label>
-  <label id="m-category-field">Category <select id="m-category"></select></label>
-  <label>Date <input id="m-date" type="date"></label>
+  <h2 id="manual-title" data-t="addCash"></h2><p data-t="addCashHint"></p>
+  <div class="seg" role="group" data-label="type"><button id="m-out" data-t="spent"></button><button id="m-in" data-t="received"></button></div>
+  <label><span data-t="amount"></span><input id="m-amount" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+  <label><span id="m-party-label"></span><input id="m-party" maxlength="80" autocomplete="off"></label>
+  <label id="m-category-field"><span data-t="category"></span><select id="m-category"></select></label>
+  <label><span><span data-t="date"></span> <span id="m-date-note"></span></span><input id="m-date" type="date"></label>
   <p id="m-error" class="error" role="alert" hidden></p>
-  <div class="actions"><button data-close>Cancel</button><button id="m-save" class="primary">Add</button></div>
+  <div class="actions"><button data-close data-t="cancel"></button><button id="m-save" class="primary" data-t="add"></button></div>
 </dialog>
 
 <dialog id="limit" aria-labelledby="limit-title">
-  <h2 id="limit-title"></h2>
-  <p id="limit-hint"></p>
-  <label>Amount each month (ETB) <input id="l-amount" inputmode="decimal" autocomplete="off"></label>
+  <h2 id="limit-title"></h2><p id="limit-hint"></p>
+  <label><span data-t="amountMonthly"></span><input id="l-amount" inputmode="decimal" autocomplete="off"></label>
   <p id="l-error" class="error" role="alert" hidden></p>
-  <div class="actions"><button id="l-remove">Remove</button><button id="l-save" class="primary">Save</button></div>
+  <div class="actions"><button id="l-remove"></button><button id="l-save" class="primary" data-t="save"></button></div>
 </dialog>
 
 <dialog id="more" aria-labelledby="more-title">
-  <h2 id="more-title">Your data</h2>
-  <p>Everything is kept on this phone. Uninstalling the app deletes your notes, categories, budgets and cash entries.</p>
-  <button id="export">Export to a spreadsheet file</button>
-  <div class="actions single"><button data-close>Close</button></div>
+  <h2 id="more-title" data-t="settings"></h2>
+  <h3 data-t="language"></h3><div class="seg" data-setting="language"></div>
+  <h3 data-t="calendar"></h3><div class="seg" data-setting="calendar"></div>
+  <h3 data-t="data"></h3><p data-t="dataHint"></p>
+  <button id="export" data-t="export"></button>
+  <div class="actions single"><button data-close class="primary" data-t="close"></button></div>
 </dialog>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <pattern id="tilet-p" width="36" height="22" patternUnits="userSpaceOnUse">
-      <path class="t1" d="M0 1H36M0 21H36"/>
-      <path class="t2" d="M18 4 29 11 18 18 7 11Z"/>
-      <path class="t3" d="M18 8 23 11 18 14 13 11Z"/>
-      <path class="t3" d="M0 7 6 11 0 15ZM36 7 30 11 36 15Z"/>
+    <pattern id="tilet" width="36" height="22" patternUnits="userSpaceOnUse">
+      <path class="t1" d="M0 1H36M0 21H36"/><path class="t2" d="M18 4 29 11 18 18 7 11Z"/><path class="t3" d="M18 8 23 11 18 14 13 11ZM0 7 6 11 0 15ZM36 7 30 11 36 15Z"/>
     </pattern>
-    <symbol id="tilet"><rect width="100%" height="22" fill="url(#tilet-p)"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3"/></symbol>
@@ -166,6 +147,9 @@
     <symbol id="c-other" viewBox="0 0 24 24"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/></symbol>
     <symbol id="c-income" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
     <symbol id="c-move" viewBox="0 0 24 24"><path d="M5 8.5h13l-3.5-3.5M19 15.5H6L9.5 19"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4.5 8.5C3.2 10.3 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1M9 6c.9-.3 1.9-.5 3-.5 6 0 9.5 6.5 9.5 6.5s-.8 1.5-2.3 3M4 4l16 16"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   </defs>
 </svg>
 <script type="module" src="/app.js"></script>

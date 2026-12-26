@@ -5,6 +5,8 @@ from Telebirr (127) and CBE.
 
 It reads only those two senders. It has no internet permission, so messages can't leave the phone.
 
+The home screen weaves the month's payments into a mesob basket that fills as you spend.
+The app works in English and Amharic, with the Gregorian or Ethiopian calendar.
 It has balances, monthly and category budgets, comparisons with last month, cash entries,
 search and filters, and export to a CSV file.
 
@@ -33,6 +35,7 @@ account covers sharing with people you know: https://developer.android.com/devel
 ## Code
 
 - `web/parser.js` reads one message, `web/store.js` works out totals, `web/app.js` draws the screens
+- `web/basket.js` draws the basket, `web/calendar.js` has both calendars, `web/text.js` has every word in both languages
 - `android/` is the shell that shows those screens and reads the messages
 - `test/fixtures.js` says which message wordings are confirmed by real samples
 

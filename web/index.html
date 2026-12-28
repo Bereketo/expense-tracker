@@ -11,7 +11,6 @@
 <!-- Words come from text.js: data-t fills the text, data-label the accessible name, data-hint the placeholder. -->
 <section id="welcome" class="deep" hidden>
   <div class="seg small" data-setting="language"></div>
-  <svg id="welcome-art" aria-hidden="true"><rect width="100%" height="100%" fill="url(#tilet-big)"/></svg>
   <h1 data-t="title"></h1>
   <p data-t="intro"></p>
   <ul><li data-t="promiseRead"></li><li data-t="promiseOffline"></li></ul>
@@ -37,7 +36,6 @@
       <div id="hero-track" class="track"><i></i></div>
       <button id="hero-budget"></button>
       <dl><div><dt data-t="received"></dt><dd id="received"></dd></div><div><dt data-t="fees"></dt><dd id="fees"></dd></div></dl>
-      <svg class="tilet" aria-hidden="true"><rect width="100%" height="22" fill="url(#tilet)"/></svg>
     </section>
     <section id="accounts"></section>
     <section id="empty" class="card" hidden><h2 data-t="noPayments"></h2><p data-t="noPaymentsHint"></p></section>
@@ -124,10 +122,6 @@
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <pattern id="tilet" width="36" height="22" patternUnits="userSpaceOnUse">
-      <path class="t1" d="M0 1H36M0 21H36"/><path class="t2" d="M18 4 29 11 18 18 7 11Z"/><path class="t3" d="M18 8 23 11 18 14 13 11ZM0 7 6 11 0 15ZM36 7 30 11 36 15Z"/>
-    </pattern>
-    <pattern id="tilet-big" href="#tilet" patternTransform="scale(3)"/>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3"/></symbol>

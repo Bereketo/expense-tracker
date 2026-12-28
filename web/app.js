@@ -28,8 +28,14 @@ const SPENDING = CATEGORIES.filter((c) => c !== 'Income');
 const badge = (icon) => el('span', { className: 'badge' }, svg('svg', { 'aria-hidden': 'true' }, svg('use', { href: `#c-${icon}` })));
 
 const store = new Store(phone.loadState());
-const { settings } = store; // language, calendar, hidden (all amounts), hiddenBalances (by account)
+const { settings } = store; // language, calendar, hidden (all amounts), hiddenBalances (by source)
 settings.hiddenBalances ??= {};
+// Version 0.3.1 kept these for each account number, as "cbe|1234".
+for (const [key, hidden] of Object.entries(settings.hiddenBalances)) {
+  if (!key.includes('|')) continue;
+  if (hidden) settings.hiddenBalances[key.split('|')[0]] = true;
+  delete settings.hiddenBalances[key];
+}
 const amharicPhone = navigator.language.startsWith('am');
 settings.language ??= amharicPhone ? 'am' : 'en';
 settings.calendar ??= amharicPhone ? 'ethiopian' : 'gregorian';
@@ -221,15 +227,14 @@ function drawHome(animate) {
   $('received').textContent = exactBirr(totals.received);
   $('fees').textContent = exactBirr(totals.fees);
 
-  $('accounts').hidden = !data.accounts.length;
-  const several = data.accounts.filter((a) => a.source === 'cbe').length > 1;
-  $('accounts').replaceChildren(...data.accounts.map((a) => {
-    const name = `${t(a.source)}${several && a.account ? ` (${a.account})` : ''}`;
+  $('accounts').hidden = !data.balances.length;
+  $('accounts').replaceChildren(...data.balances.map((a) => {
+    const name = t(a.source);
     const hidden = isBalanceHidden(a);
     const eye = el('button', { className: 'icon', ariaLabel: t(hidden ? 'showBalance' : 'hideBalance', { account: name }) },
       svg('svg', { 'aria-hidden': 'true' }, svg('use', { href: hidden ? '#i-eye-off' : '#i-eye' })));
     eye.hidden = !!settings.hidden; // the eye at the top already covers everything
-    eye.onclick = () => { settings.hiddenBalances[accountKey(a)] = !hidden; save(); };
+    eye.onclick = () => { settings.hiddenBalances[a.source] = !hidden; save(); };
     return el('div', { className: `account ${a.source}` },
       el('span', { textContent: t('balance', { account: name }) }), eye,
       el('b', { textContent: hidden ? '••••' : exact(a.balance) }),
@@ -252,8 +257,7 @@ function drawHome(animate) {
     el('button', { textContent: t('dismiss'), onclick: () => { store.dismiss(r.id); save(); } }))));
 }
 
-const accountKey = (x) => `${x.source}|${x.account ?? ''}`;
-const isBalanceHidden = (x) => !!settings.hiddenBalances[accountKey(x)];
+const isBalanceHidden = (x) => !!settings.hiddenBalances[x.source];
 
 // One bar for each day of the month. Tapping a day shows its total above.
 function drawDays(onPick) {

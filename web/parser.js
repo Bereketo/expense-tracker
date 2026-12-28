@@ -101,8 +101,8 @@ export function parseMessage(body, { source, received } = {}) {
   const ref = body.match(/(?:transaction (?:number|id)(?: is)?|ref(?:erence)?\.?\s*(?:no|number)?\.?(?: is)?)\s*:?\s*([A-Z0-9]{8,})/i)
     ?? body.match(/[?&]id=([A-Z0-9]{8,})/i)
     ?? body.match(/receipt\/([A-Z0-9]{8,})/i);
-  // Tells apart several accounts at the same bank by their last four digits.
-  const account = source === 'cbe' ? body.match(/account\s+(?:number\s+)?\d\*+(\d{4})\b/i) : null;
+  // Only the user's own account: a message can also show the other person's.
+  const account = source === 'cbe' ? body.match(/your account\s+(?:number\s+)?\d\*+(\d{4})\b/i) : null;
   const airtime = /recharged|airtime/i.test(body);
   const cash = /withdr(?:awn|ew|awal)|\bATM\b/i.test(body);
 

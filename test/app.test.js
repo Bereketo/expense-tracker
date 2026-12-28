@@ -83,7 +83,7 @@ test('store: balances, comparison, budgets and trend', () => {
   s.setBudget('Shopping', 100000);
   s.setBudget('Nope', 100);
   const d = s.month('2026-12', '2026-12-13');
-  assert.deepEqual(d.accounts.map((a) => [a.source, a.account, a.balance]), [['telebirr', null, 715260], ['cbe', '0000', 63400]]);
+  assert.deepEqual(d.balances.map((a) => [a.source, a.balance]), [['telebirr', 715260], ['cbe', 63400]]);
   assert.equal(d.previous.toDate, 100000, 'only compares the same days');
   assert.equal(s.month('2026-12', '2027-01-02').previous.toDate, 170000, 'finished months compare in full');
   assert.deepEqual(d.budgets, { total: 500000, Shopping: 100000 });
@@ -170,4 +170,33 @@ test('languages have the same texts, and the same blanks to fill', () => {
   assert.deepEqual(Object.keys(TEXT.am).sort(), Object.keys(TEXT.en).sort());
   for (const k of Object.keys(TEXT.en)) assert.deepEqual(blanks(TEXT.am[k]), blanks(TEXT.en[k]), k);
   for (const c of CATEGORIES) assert.ok(TEXT.am[c], c);
+});
+
+test('store: one balance per source, from the last message to arrive', () => {
+  const s = new Store('');
+  s.add([
+    { source: 'cbe', body: CBE.credit, received: '2026-12-01T12:30:11' },
+    { source: 'cbe', body: CBE.debit.replace('********0000', '********1111'), received: '2026-12-13T08:01:00' },
+    { source: 'cbe', body: 'You have received ETB 10.00. Your current balance is ETB 5.00.', received: '2026-12-12T08:00:00' },
+    { source: 'telebirr', body: TELEBIRR.merchant, received: '2026-12-11T09:05:02' },
+    { source: 'telebirr', body: TELEBIRR.transfer, received: '2026-12-10T14:20:15' },
+  ]);
+  assert.deepEqual(s.month('2026-11').balances, [
+    { source: 'telebirr', balance: 520260, at: '2026-12-11T09:05:02' },
+    { source: 'cbe', balance: 63400, at: '2026-12-13T08:01:00' },
+  ]);
+});
+
+test("cbe: another person's account is not taken for the user's own", () => {
+  const body = 'You have transferred ETB 100.00 to account 1********9999 from your account 1********0000. Your Current Balance is ETB 5.00.';
+  assert.equal(parseMessage(body, { source: 'cbe', received: '2026-12-13T08:01:00' }).account, '0000');
+});
+
+test('store: an unknown account number does not make a transfer between own accounts', () => {
+  const s = new Store('');
+  s.add([
+    { source: 'cbe', body: CBE.debit, received: '2026-12-13T08:01:00' },
+    { source: 'cbe', body: 'You have received ETB 2,000.00. Your current balance is ETB 9.00.', received: '2026-12-13T08:03:00' },
+  ]);
+  assert.deepEqual(s.month().totals, { spent: 201200, received: 200000, fees: 1200 });
 });

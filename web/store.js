@@ -104,7 +104,8 @@ export class Store {
     const credits = all.filter((m) => m.parsed.direction === 'in');
     for (const debit of all.filter((m) => m.parsed.direction === 'out')) {
       const gap = (c) => Math.abs(ms(c.parsed.at) - ms(debit.parsed.at));
-      const elsewhere = (c) => c.source !== debit.source || c.parsed.account !== debit.parsed.account;
+      const elsewhere = (c) => c.source !== debit.source ||
+        (c.parsed.account && debit.parsed.account && c.parsed.account !== debit.parsed.account);
       const match = credits
         .filter((c) => !c.pair && elsewhere(c) && c.parsed.amount === debit.parsed.amount && gap(c) <= PAIR_WINDOW_MS)
         .sort((a, b) => gap(a) - gap(b))[0];
@@ -118,6 +119,7 @@ export class Store {
       ...m.parsed,
       id: m.id,
       body: m.body,
+      received: m.received,
       manual: !!m.manual,
       note: m.note ?? '',
       category: m.category ?? (m.parsed.direction === 'out' ? this.rules[m.parsed.party] : undefined) ?? m.parsed.category,
@@ -138,11 +140,11 @@ export class Store {
     const previous = summarize(inMonth(previousMonth), cal);
     const lastDay = month && today && cal.monthOf(today) === month ? cal.dayOf(today) : 31;
 
-    // The newest message with a balance, for each account.
-    const accounts = new Map();
-    for (const t of all) {
-      const key = `${t.source}|${t.account ?? ''}`;
-      if (t.balance != null && !accounts.has(key)) accounts.set(key, { source: t.source, account: t.account, balance: t.balance, at: t.at });
+    // One balance for Telebirr and one for CBE, from whichever message arrived last.
+    const balances = new Map();
+    for (const { source, balance, received } of all) {
+      const known = balances.get(source);
+      if (balance != null && (!known || received > known.at)) balances.set(source, { source, balance, at: received });
     }
 
     const parties = new Map();
@@ -170,7 +172,7 @@ export class Store {
         byDay: previous.byDay,
         toDate: Object.entries(previous.byDay).reduce((a, [day, v]) => a + (day <= lastDay ? sum(v) : 0), 0),
       },
-      accounts: [...accounts.values()].sort((a, b) => b.source.localeCompare(a.source)),
+      balances: [...balances.values()].sort((a, b) => b.source.localeCompare(a.source)),
       parties: [...parties.values()].sort((a, b) => b.amount - a.amount),
       review: [...this.items.values()].filter((m) => m.parsed.status === 'review' && !m.dismissed)
         .map(({ id, body, received }) => ({ id, body, received })).sort((a, b) => b.received.localeCompare(a.received)),

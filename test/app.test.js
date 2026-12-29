@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CALENDARS } from '../web/calendar.js';
 import { TEXT } from '../web/text.js';
 import { CATEGORIES, parseMessage } from '../web/parser.js';
-import { Store } from '../web/store.js';
+import { costOf, Store } from '../web/store.js';
 import { CBE, TELEBIRR } from './fixtures.js';
 
 const parse = (body, source, received = '2026-12-13T08:01:00') => {
@@ -199,4 +199,20 @@ test('store: an unknown account number does not make a transfer between own acco
     { source: 'cbe', body: 'You have received ETB 2,000.00. Your current balance is ETB 9.00.', received: '2026-12-13T08:03:00' },
   ]);
   assert.deepEqual(s.month().totals, { spent: 201200, received: 200000, fees: 1200 });
+});
+
+test('store: the payments of a day add up to its total in the month', () => {
+  const s = new Store('');
+  s.add([
+    { source: 'cbe', body: CBE.debit, received: '2026-12-13T08:01:00' },
+    { source: 'telebirr', body: TELEBIRR.received, received: '2026-12-13T08:02:00' }, // the same money arriving
+    { source: 'telebirr', body: TELEBIRR.merchant, received: '2026-12-11T09:05:02' },
+  ]);
+  s.addManual({ direction: 'out', amount: 700, party: 'x', category: 'Other', date: '2026-12-13' });
+  const d = s.month('2026-12');
+  for (const [day, want] of [['13', 1900], ['11', 32050]]) {
+    const cost = d.transactions.filter((t) => t.at.slice(8, 10) === day).reduce((a, t) => a + costOf(t), 0);
+    assert.equal(cost, want);
+    assert.equal(Object.values(d.byDay[+day]).reduce((a, v) => a + v, 0), want);
+  }
 });

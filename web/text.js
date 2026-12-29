@@ -19,6 +19,7 @@ export const TEXT = {
     leftPerDay: '{amount} left, about {daily} a day', left: '{amount} left', over: '{amount} over', overBudget: '{amount} over budget',
     ofLimit: '{spent} of {limit}', noLimit: 'No limit',
     byDay: 'Spending by day. Tap a day to see its total.',
+    pickDate: 'Tap a date to see what you spent.',
     hideBalance: 'Hide {account} balance', showBalance: 'Show {account} balance',
     balance: '{account} balance', asOf: 'As of {date}',
     noPayments: 'No payments yet',
@@ -68,6 +69,7 @@ export const TEXT = {
     leftPerDay: '{amount} ይቀራል፣ በቀን {daily} ገደማ', left: '{amount} ይቀራል', over: 'በ{amount} አልፏል', overBudget: 'ከበጀት በ{amount} አልፏል',
     ofLimit: '{spent} ከ{limit}', noLimit: 'ገደብ የለም',
     byDay: 'የየቀኑ ወጪ። የቀኑን ድምር ለማየት ቀኑን ይንኩ።',
+    pickDate: 'ያወጡትን ለማየት ቀን ይንኩ።',
     hideBalance: 'የ{account} ቀሪ ሂሳብን ደብቅ', showBalance: 'የ{account} ቀሪ ሂሳብን አሳይ',
     balance: 'የ{account} ቀሪ ሂሳብ', asOf: 'እስከ {date}',
     noPayments: 'እስካሁን ክፍያ የለም',
@@ -119,6 +121,7 @@ export const monthName = (lang, calendar, key) => MONTHS[lang][calendar][+key.sp
 // Amharic names are short enough to use whole.
 export const shortMonth = (lang, calendar, key) => (lang === 'am' ? monthName(lang, calendar, key) : monthName(lang, calendar, key).slice(0, 3));
 export const weekday = (lang, iso) => WEEKDAYS[lang][new Date(`${iso.slice(0, 10)}T00:00:00Z`).getUTCDay()];
+export const shortWeekdays = (lang) => WEEKDAYS[lang].map((name) => name.slice(0, 3));
 export const translate = (lang, key, blanks = {}) => {
   const text = (blanks.count === 1 && TEXT[lang][`${key}_one`]) || TEXT[lang][key];
   return text.replace(/\{(\w+)\}/g, (_, name) => blanks[name]);

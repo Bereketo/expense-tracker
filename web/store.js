@@ -7,14 +7,17 @@ const SOURCES = { telebirr: 'Telebirr', cbe: 'CBE', cash: 'Cash' };
 const PAIR_WINDOW_MS = 10 * 60e3;
 const ms = (iso) => Date.parse(iso + 'Z');
 
+// What a payment took out of your money, fees included.
+// The fee for moving your own money is still spent.
+export const costOf = (t) => (t.direction === 'in' ? 0 : !t.excluded ? t.amount + t.fee : t.ownTransfer ? t.fee : 0);
+
 function summarize(transactions, cal) {
   const totals = { spent: 0, received: 0, fees: 0 };
   const byCategory = {};
   const byDay = {}; // day of the month: { category: cents }
   for (const t of transactions) {
     if (t.direction === 'in') { if (!t.excluded) totals.received += t.amount; continue; }
-    // The fee for moving your own money is still spent.
-    const cost = !t.excluded ? t.amount + t.fee : t.ownTransfer ? t.fee : 0;
+    const cost = costOf(t);
     if (!cost) continue;
     const category = t.excluded ? 'Other' : t.category;
     const day = (byDay[cal.dayOf(t.at)] ??= {});

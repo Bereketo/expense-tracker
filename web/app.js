@@ -1,7 +1,7 @@
 import { CALENDARS } from './calendar.js';
 import { CATEGORIES } from './parser.js';
-import { Store, sum } from './store.js';
-import { monthName, shortMonth, translate, weekday } from './text.js';
+import { costOf, Store, sum } from './store.js';
+import { monthName, shortMonth, shortWeekdays, translate, weekday } from './text.js';
 
 // Provided by MainActivity on the phone, or by made-up data in `npm run demo`.
 const phone = window.Phone ?? (await import('/demo-phone.js')).phone;
@@ -43,6 +43,7 @@ settings.calendar ??= amharicPhone ? 'ethiopian' : 'gregorian';
 let data;
 let month; // undefined follows the current month
 let tab = 'home';
+let pickedDate = null; // YYYY-MM-DD, in the calendar on Home
 let filter = null; // { source } or { category }
 let editing;
 let limiting;
@@ -242,6 +243,8 @@ function drawHome(animate) {
   }));
 
   $('empty').hidden = data.months.length > 0 || data.review.length > 0;
+  $('calendar-card').hidden = !data.months.length;
+  drawCalendar();
   $('home-cats-card').hidden = !byCategory.length;
   $('share').replaceChildren(...SPENDING.map((c) => byCategory.find((x) => x.name === c)).filter(Boolean).map((c) => {
     const part = el('i', { className: `c-${ICON[c.name]}` });
@@ -282,6 +285,41 @@ function drawDays(onPick) {
     onPick(picked);
   };
   $('days').replaceChildren(chart, el('div', { className: 'ends' }, el('span', { textContent: '1' }), el('span', { textContent: count })));
+}
+
+// The month as a calendar. Tapping a date shows its total and payments below.
+function drawCalendar() {
+  const now = today();
+  const totals = Array.from({ length: cal().daysIn(data.month) }, (_, i) => sum(data.byDay[i + 1]));
+  const max = Math.max(...totals, 1);
+  $('weekdays').replaceChildren(...shortWeekdays(settings.language).map((name) => el('span', { textContent: name })));
+  const dates = totals.map((spent, i) => {
+    const iso = cal().iso(data.month, i + 1);
+    const button = el('button', {
+      className: `${spent ? 'spent' : ''} ${iso === now ? 'today' : ''}`, disabled: iso > now,
+      ariaLabel: `${withWeekday(iso)}: ${spent ? birr(spent) : t('nothing')}`,
+      onclick: () => { pickedDate = iso; showPicked(); },
+    }, el('b', { textContent: i + 1 }), el('small', { textContent: spent ? short(Math.round(spent / 100)) : '' }));
+    button.dataset.date = iso;
+    button.style.setProperty('--share', `${Math.round(12 + 33 * (spent / max))}%`);
+    return button;
+  });
+  dates[0].style.gridColumnStart = new Date(`${dates[0].dataset.date}T00:00:00Z`).getUTCDay() + 1;
+  $('dates').replaceChildren(...dates);
+  // Another month starts with nothing picked, and this one with today.
+  if (!pickedDate || cal().monthOf(pickedDate) !== data.month) pickedDate = cal().monthOf(now) === data.month ? now : null;
+  showPicked();
+}
+
+function showPicked() {
+  for (const b of $('dates').children) b.ariaPressed = String(b.dataset.date === pickedDate);
+  const items = pickedDate ? data.transactions.filter((x) => x.at.slice(0, 10) === pickedDate) : [];
+  const spent = items.reduce((a, x) => a + costOf(x), 0);
+  $('picked').replaceChildren(...(pickedDate ? [
+    el('span', { textContent: pickedDate === today() ? t('today') : withWeekday(pickedDate) }),
+    el('b', { textContent: spent ? exactBirr(spent) : t('nothing') }),
+  ] : [el('span', { textContent: t('pickDate') })]));
+  $('picked-rows').replaceChildren(...items.map((x) => row(x, false)));
 }
 
 function categoryRow(c, max) {
@@ -325,7 +363,7 @@ function drawActivity() {
     (!q || `${nameOf(x)} ${x.note} ${t(x.category)} ${x.ref ?? ''} ${plain(x.amount)} ${x.amount / 100}`.toLowerCase().includes(q)));
   $('no-rows').hidden = list.length > 0;
   $('rows').replaceChildren(...[...Map.groupBy(list, (x) => x.at.slice(0, 10))].flatMap(([day, items]) => {
-    const spent = items.reduce((a, x) => a + (x.direction === 'out' && !x.excluded ? x.amount + x.fee : 0), 0);
+    const spent = items.reduce((a, x) => a + costOf(x), 0);
     return [el('div', { className: 'day' }, el('span', { textContent: day === today() ? t('today') : withWeekday(day) }), el('span', { textContent: spent ? exactBirr(spent) : '' })),
       el('div', { className: 'card rows' }, ...items.map((x) => row(x, false)))];
   }));
@@ -563,6 +601,7 @@ $('m-save').onclick = () => {
   }
   $('manual').close();
   month = cal().monthOf(day);
+  pickedDate = day;
   phone.saveState(store.serialize());
   render(true);
   toast(t('added'));

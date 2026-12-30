@@ -39,11 +39,6 @@
     </section>
     <section id="accounts"></section>
     <section id="empty" class="card" hidden><h2 data-t="noPayments"></h2><p data-t="noPaymentsHint"></p></section>
-    <section class="card" id="calendar-card">
-      <h2 data-t="calendar"></h2>
-      <div id="weekdays" aria-hidden="true"></div><div id="dates"></div>
-      <div id="picked" aria-live="polite"></div><div id="picked-rows" class="rows"></div>
-    </section>
     <section class="card" id="home-cats-card">
       <div class="head"><h2 data-t="whereItWent"></h2><button class="link" data-go="trends" data-t="seeTrends"></button></div>
       <div id="share" class="share"></div><div id="home-cats"></div>
@@ -55,6 +50,11 @@
     <details id="review" class="card" hidden>
       <summary><h2 id="review-title"></h2></summary><p data-t="unreadHint"></p><ul id="review-list"></ul>
     </details>
+  </main>
+
+  <main id="calendar" hidden>
+    <section class="card" id="calendar-card"><div id="weekdays" aria-hidden="true"></div><div id="dates"></div></section>
+    <section class="card"><div id="picked" aria-live="polite"></div><div id="picked-rows" class="rows"></div></section>
   </main>
 
   <main id="activity" hidden>
@@ -76,10 +76,11 @@
     <section class="card"><h2 data-t="byCategory"></h2><p data-t="limitsHint"></p><div id="budget-cats"></div></section>
   </main>
 
+  <button id="add" data-label="addCash"><svg><use href="#i-plus"/></svg></button>
   <nav id="tabs">
     <button data-go="home"><svg><use href="#i-home"/></svg><span data-t="home"></span></button>
+    <button data-go="calendar"><svg><use href="#i-calendar"/></svg><span data-t="calendarTab"></span></button>
     <button data-go="activity"><svg><use href="#i-list"/></svg><span data-t="activity"></span></button>
-    <button id="add" data-label="addCash"><svg><use href="#i-plus"/></svg></button>
     <button data-go="trends"><svg><use href="#i-trend"/></svg><span data-t="trends"></span></button>
     <button data-go="budget"><svg><use href="#i-target"/></svg><span data-t="budget"></span></button>
   </nav>
@@ -118,6 +119,7 @@
 
 <dialog id="more" aria-labelledby="more-title">
   <h2 id="more-title" data-t="settings"></h2>
+  <h3 data-t="theme"></h3><div class="seg" data-setting="theme"></div>
   <h3 data-t="language"></h3><div class="seg" data-setting="language"></div>
   <h3 data-t="calendar"></h3><div class="seg" data-setting="calendar"></div>
   <h3 data-t="data"></h3><p data-t="dataHint"></p>
@@ -132,6 +134,7 @@
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9h-5.5v-5.5h-5V20H4z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M4.5 6h15v14h-15zM4.5 10.5h15M8.5 3.5V7M15.5 3.5V7M8.5 15h.01M12 15h.01M15.5 15h.01"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6H20M8.5 12H20M8.5 18H20M4 6v.01M4 12v.01M4 18v.01"/></symbol>
     <symbol id="i-trend" viewBox="0 0 24 24"><path d="m4 16 5-5 4 3.5L20 7M15 7h5v5"/></symbol>
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></symbol>

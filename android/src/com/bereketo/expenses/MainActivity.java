@@ -2,8 +2,11 @@ package com.bereketo.expenses;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -43,9 +46,27 @@ public class MainActivity extends Activity {
             Map.of("html", "text/html", "js", "text/javascript", "css", "text/css");
 
     private static final int SAVE_FILE = 2;
+    private static final String OPEN_SETTINGS = "settings";
 
     private WebView web;
     private String export;
+
+    /** Applies the chosen theme before anything is drawn, so the phone's own parts follow it too. */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        String theme = preferences(base).getString("theme", "system");
+        if (theme.equals("system")) return;
+        Configuration change = new Configuration();
+        change.fontScale = 0; // 0 leaves the phone's text size alone
+        change.uiMode = theme.equals("dark")
+                ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
+        applyOverrideConfiguration(change);
+    }
+
+    private static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences("app", MODE_PRIVATE);
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -84,7 +105,10 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         }
-        web.loadUrl(ORIGIN + "index.html");
+        // After a change of theme, go back to where it was changed.
+        boolean settings = getIntent().getBooleanExtra(OPEN_SETTINGS, false);
+        getIntent().removeExtra(OPEN_SETTINGS);
+        web.loadUrl(ORIGIN + "index.html" + (settings ? "#settings" : ""));
     }
 
     /** Only called before Android 13. */
@@ -181,6 +205,20 @@ public class MainActivity extends Activity {
         public void openSettings() {
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", getPackageName(), null)));
+        }
+
+        @JavascriptInterface
+        public String theme() {
+            return preferences(MainActivity.this).getString("theme", "system");
+        }
+
+        @JavascriptInterface
+        public void setTheme(String theme) {
+            preferences(MainActivity.this).edit().putString("theme", theme).apply();
+            runOnUiThread(() -> {
+                getIntent().putExtra(OPEN_SETTINGS, true);
+                recreate();
+            });
         }
 
         /** Lets the user choose where to save, so no storage permission is needed. */

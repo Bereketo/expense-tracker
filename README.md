@@ -5,7 +5,8 @@ from Telebirr (127) and CBE.
 
 It reads only those two senders. It has no internet permission, so messages can't leave the phone.
 
-The app works in English and Amharic, with the Gregorian or Ethiopian calendar.
+The app works in English and Amharic, with the Gregorian or Ethiopian calendar,
+in a light or dark theme.
 It has balances, a calendar that shows what you spent on any date, monthly and category budgets, comparisons with last month, cash entries,
 search and filters, and export to a CSV file.
 

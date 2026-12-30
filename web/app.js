@@ -39,11 +39,14 @@ for (const [key, hidden] of Object.entries(settings.hiddenBalances)) {
 const amharicPhone = navigator.language.startsWith('am');
 settings.language ??= amharicPhone ? 'am' : 'en';
 settings.calendar ??= amharicPhone ? 'ethiopian' : 'gregorian';
+// The phone keeps this one: its status bar and date picker need it before this page loads.
+const theme = phone.theme(); // system, light or dark
+document.documentElement.dataset.theme = theme;
 
 let data;
 let month; // undefined follows the current month
 let tab = 'home';
-let pickedDate = null; // YYYY-MM-DD, in the calendar on Home
+let pickedDate = null; // YYYY-MM-DD, on the calendar page
 let filter = null; // { source } or { category }
 let editing;
 let limiting;
@@ -94,6 +97,7 @@ function fillWords() {
   for (const n of all('[data-label]')) n.ariaLabel = t(n.dataset.label);
   for (const n of all('[data-hint]')) n.placeholder = t(n.dataset.hint);
   const options = {
+    theme: ['system', 'light', 'dark'].map((value) => [value, t(value)]),
     language: [['en', 'English'], ['am', 'አማርኛ']],
     calendar: [['gregorian', t('gregorian')], ['ethiopian', t('ethiopian')]],
   };
@@ -102,9 +106,11 @@ function fillWords() {
     n.role = 'group';
     n.ariaLabel = t(name);
     n.replaceChildren(...options[name].map(([value, label]) => {
-      const b = el('button', { textContent: label, ariaPressed: String(settings[name] === value) });
+      const current = name === 'theme' ? theme : settings[name];
+      const b = el('button', { textContent: label, ariaPressed: String(current === value) });
       b.onclick = () => {
-        if (settings[name] === value) return;
+        if (current === value) return;
+        if (name === 'theme') { phone.setTheme(value); return; } // starts the page again, at #settings
         settings[name] = value;
         if (name === 'calendar') month = undefined;
         phone.saveState(store.serialize());
@@ -171,9 +177,9 @@ function render(animate = false) {
   $('next').disabled = data.month >= now;
   $('hide').ariaLabel = t(settings.hidden ? 'show' : 'hide');
   $('hide').querySelector('use').setAttribute('href', settings.hidden ? '#i-eye-off' : '#i-eye');
-  for (const name of ['home', 'activity', 'trends', 'budget']) $(name).hidden = name !== tab;
+  for (const name of ['home', 'calendar', 'activity', 'trends', 'budget']) $(name).hidden = name !== tab;
   for (const b of all('#tabs [data-go]')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  ({ home: drawHome, activity: drawActivity, trends: drawTrends, budget: drawBudget })[tab](animate);
+  ({ home: drawHome, calendar: drawCalendar, activity: drawActivity, trends: drawTrends, budget: drawBudget })[tab](animate);
 }
 
 function daysLeft() {
@@ -243,8 +249,6 @@ function drawHome(animate) {
   }));
 
   $('empty').hidden = data.months.length > 0 || data.review.length > 0;
-  $('calendar-card').hidden = !data.months.length;
-  drawCalendar();
   $('home-cats-card').hidden = !byCategory.length;
   $('share').replaceChildren(...SPENDING.map((c) => byCategory.find((x) => x.name === c)).filter(Boolean).map((c) => {
     const part = el('i', { className: `c-${ICON[c.name]}` });
@@ -626,3 +630,4 @@ addEventListener('resize', () => { if (innerWidth !== width && data) { width = i
 
 fillWords();
 refresh();
+if (location.hash === '#settings' && !$('app').hidden) $('more').showModal();

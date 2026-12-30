@@ -53,5 +53,7 @@ export const phone = {
   readMessages: () => JSON.stringify(flag('empty') ? [] : messages),
   loadState: () => sessionStorage.getItem('state') ?? '',
   saveState: (s) => sessionStorage.setItem('state', s),
+  theme: () => sessionStorage.getItem('theme') ?? 'system',
+  setTheme: (theme) => { sessionStorage.setItem('theme', theme); location.hash = 'settings'; location.reload(); },
   exportFile: (name, text) => { window.exported = { name, text }; window.onExport(true); },
 };
